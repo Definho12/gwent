@@ -1,0 +1,27 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuite name="com.guilherme.gwent.EngineTest" tests="19" failures="0" errors="0" skipped="0" time="241.856" timestamp="2026-12-25T19:30:48" hostname="localhost">
+  <properties>
+    <property name="device" value="emulator-5554 - 14" />
+    <property name="flavor" value="" />
+    <property name="project" value=":app" />
+  </properties>
+  <testcase name="pinterestPrivatePin" classname="com.guilherme.gwent.EngineTest" time="2.345" />
+  <testcase name="smoothPriority" classname="com.guilherme.gwent.EngineTest" time="6.007" />
+  <testcase name="pinterestLink" classname="com.guilherme.gwent.EngineTest" time="10.011" />
+  <testcase name="smoothLong" classname="com.guilherme.gwent.EngineTest" time="2.382" />
+  <testcase name="mediumMotion" classname="com.guilherme.gwent.EngineTest" time="13.539" />
+  <testcase name="fluidMode" classname="com.guilherme.gwent.EngineTest" time="17.582" />
+  <testcase name="soundSticker" classname="com.guilherme.gwent.EngineTest" time="1.759" />
+  <testcase name="gif" classname="com.guilherme.gwent.EngineTest" time="0.306" />
+  <testcase name="speed" classname="com.guilherme.gwent.EngineTest" time="5.317" />
+  <testcase name="video" classname="com.guilherme.gwent.EngineTest" time="9.981" />
+  <testcase name="providerServesPackToWhatsApp" classname="com.guilherme.gwent.EngineTest" time="0.052" />
+  <testcase name="animatedWebp" classname="com.guilherme.gwent.EngineTest" time="0.457" />
+  <testcase name="mamatoFluida" classname="com.guilherme.gwent.EngineTest" time="0.001" />
+  <testcase name="bigVideo60fps" classname="com.guilherme.gwent.EngineTest" time="4.39" />
+  <testcase name="photoBecomesStaticSticker" classname="com.guilherme.gwent.EngineTest" time="0.052" />
+  <testcase name="rotatedVideo" classname="com.guilherme.gwent.EngineTest" time="3.196" />
+  <testcase name="soundFlow" classname="com.guilherme.gwent.ShotsTest" time="37.368" />
+  <testcase name="flow" classname="com.guilherme.gwent.ShotsTest" time="58.624" />
+  <testcase name="choppyWarning" classname="com.guilherme.gwent.ShotsTest" time="66.425" />
+</testsuite>
