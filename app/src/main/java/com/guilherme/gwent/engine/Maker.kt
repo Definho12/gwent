@@ -38,11 +38,13 @@ data class Format(val side: Int, val bytes: Int, val allKey: Boolean, val tag: S
     companion object {
         val NORMAL = Format(Limits.SIZE, Limits.ANIMATED_TARGET_BYTES, false)
         val LITE = Format(Limits.LITE_SIZE, Limits.LITE_TARGET_BYTES, true, "lite")
+        // Rodada 2 (25/12): 384 px a 590 KB+ e 512 px acima de 1 MB foram recusados.
+        // Cada versão muda uma coisa só, para achar a regra que o WhatsApp aplica de verdade.
         val LAB = listOf(
-            Format(384, 750 * 1024, true, "lab1", "384 px · 750 KB"),
-            Format(384, 1024 * 1024, true, "lab2", "384 px · 1 MB"),
-            Format(512, 1536 * 1024, true, "lab3", "512 px · 1,5 MB"),
-            Format(512, 2560 * 1024, true, "lab4", "512 px · 2,5 MB"),
+            Format(512, 500 * 1024, true, "lab5", "512 px · 500 KB"),   // só os quadros inteiros
+            Format(512, 600 * 1024, true, "lab6", "512 px · 600 KB"),   // passa um pouco do peso
+            Format(512, 800 * 1024, true, "lab7", "512 px · 800 KB"),   // passa bem do peso
+            Format(384, 450 * 1024, true, "lab8", "384 px · 450 KB"),   // só o tamanho menor
         )
     }
 }
