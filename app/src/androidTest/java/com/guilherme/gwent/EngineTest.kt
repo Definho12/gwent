@@ -135,9 +135,20 @@ class EngineTest {
         animate("big60.mp4", 0, 2_000)
     }
 
-    /** Vídeo com muito movimento: o modo fluido tem que dar mais quadros que o normal (≥12 fps). */
-    @Test fun fluidMode() {
+    /** Vídeo com movimento médio: com a mescla de quadros já tem que sair com ≥12 fps. */
+    @Test fun mediumMotion() {
         val src = Sources.open(ctx, asset("medio.mp4"))
+        val t0 = SystemClock.elapsedRealtime()
+        val made = Maker.makeAnimated(src, 0, 4_000, Framing.fill(src.width, src.height), null, ctx.cacheDir, {})
+        src.close()
+        Report.log("movimento médio: fluid=${made.fluid}, ${made.fps} fps, ${made.webp.size / 1024} KB, em ${SystemClock.elapsedRealtime() - t0} ms")
+        checkAnimated("medio.mp4", made, SystemClock.elapsedRealtime() - t0)
+        assertTrue("travado: ${made.fps} fps", made.fps >= 12)
+    }
+
+    /** Vídeo que mexe demais (chiadeira): só o modo fluido resolve, e tem que dar ≥12 fps. */
+    @Test fun fluidMode() {
+        val src = Sources.open(ctx, asset("noise.mp4"))
         val t0 = SystemClock.elapsedRealtime()
         val made = Maker.makeAnimated(src, 0, 4_000, Framing.fill(src.width, src.height), Caption("Teste"), ctx.cacheDir, {})
         src.close()

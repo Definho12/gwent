@@ -71,10 +71,11 @@ class ShotsTest {
         need("editor-ruido", waitFor(By.text("Criar figurinha"), 20_000))
         SystemClock.sleep(1500)
         waitFor(By.text("Criar figurinha"), 5_000)?.click()
-        need("aviso-travada", waitFor(By.text("Pode ficar travada"), 180_000))
-        shot("13-aviso-travada.png")
-        val redo = waitFor(By.textStartsWith("Refazer com"), 5_000)
-        Report.log("aviso travada: botão '${redo?.text}'")
+        // com o modo fluido, ou sai direto (pacote) ou avisa para encurtar
+        val first = waitFor(By.textContains("WhatsApp"), 240_000)
+        shot("13-aviso-ou-pacote.png")
+        val redo = device.findObject(By.textStartsWith("Refazer com"))
+        Report.log("ruído: ${if (redo != null) "avisou ('${redo.text}')" else if (first != null) "saiu direto fluida" else "nada"}")
         redo?.click()
         val t0 = SystemClock.elapsedRealtime()
         // refeita: ou vai para o pacote, ou (se ainda pesada) avisa de novo

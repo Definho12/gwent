@@ -184,9 +184,10 @@ object Maker {
         if (enc == 0L) throw IllegalStateException("Falha ao iniciar o codificador")
         try {
             val px = IntArray(Limits.SIZE * Limits.SIZE)
+            val mix = if (blend) Blender(px.size) else null
             picks.forEachIndexed { k, idx ->
                 if (cancelled()) throw InterruptedException()
-                if (blend) readBlended(store, storedFps, a.fps, k, picks.size, px) else store.read(idx, px)
+                if (mix != null) mix.read(store, storedFps, a.fps, k, px) else store.read(idx, px)
                 val method = if (picks.size > 150) 3 else 4 // compressão melhor (arquivo menor) sem demorar demais
                 if (!NativeWebp.encoderAdd(enc, px, Plan.frameTime(k, a.fps), a.quality, method)) {
                     throw IllegalStateException("Falha ao montar a animação")
@@ -202,26 +203,33 @@ object Maker {
 }
 
 /**
- * Mescla os quadros guardados que caem no intervalo do quadro [k] (até 4): com menos quadros por
- * segundo, o movimento fica com um leve "borrão" em vez de pular — parece bem mais fluido.
+ * Mescla os quadros guardados que caem no intervalo de cada quadro da figurinha (até 4): com menos
+ * quadros por segundo, o movimento fica com um leve "borrão" em vez de pular — parece mais fluido.
  */
-private fun readBlended(store: FrameStore, storedFps: Int, fps: Int, k: Int, n: Int, out: IntArray) {
-    val i0 = (k * storedFps.toDouble() / fps).roundToInt().coerceIn(0, store.count - 1)
-    val i1 = ((k + 1) * storedFps.toDouble() / fps).roundToInt().coerceIn(i0 + 1, store.count)
-    val m = minOf(4, i1 - i0)
-    if (m <= 1) { store.read(i0, out); return }
-    val acc = Array(4) { IntArray(out.size) } // A, R, G, B
-    val tmp = IntArray(out.size)
-    for (j in 0 until m) {
-        store.read(i0 + j * (i1 - i0) / m, tmp)
-        for (p in tmp.indices) {
-            val c = tmp[p]
-            acc[0][p] += c ushr 24; acc[1][p] += (c shr 16) and 0xFF
-            acc[2][p] += (c shr 8) and 0xFF; acc[3][p] += c and 0xFF
+private class Blender(size: Int) {
+    private val acc = IntArray(size * 4)
+    private val tmp = IntArray(size)
+
+    fun read(store: FrameStore, storedFps: Int, fps: Int, k: Int, out: IntArray) {
+        val i0 = (k * storedFps.toDouble() / fps).roundToInt().coerceIn(0, store.count - 1)
+        val i1 = ((k + 1) * storedFps.toDouble() / fps).roundToInt().coerceIn(i0 + 1, store.count)
+        val m = minOf(4, i1 - i0)
+        if (m <= 1) { store.read(i0, out); return }
+        java.util.Arrays.fill(acc, 0)
+        for (j in 0 until m) {
+            store.read(i0 + j * (i1 - i0) / m, tmp)
+            var q = 0
+            for (c in tmp) {
+                acc[q] += c ushr 24; acc[q + 1] += (c shr 16) and 0xFF
+                acc[q + 2] += (c shr 8) and 0xFF; acc[q + 3] += c and 0xFF
+                q += 4
+            }
         }
-    }
-    for (p in out.indices) {
-        out[p] = ((acc[0][p] / m) shl 24) or ((acc[1][p] / m) shl 16) or ((acc[2][p] / m) shl 8) or (acc[3][p] / m)
+        var q = 0
+        for (p in out.indices) {
+            out[p] = ((acc[q] / m) shl 24) or ((acc[q + 1] / m) shl 16) or ((acc[q + 2] / m) shl 8) or (acc[q + 3] / m)
+            q += 4
+        }
     }
 }
 
