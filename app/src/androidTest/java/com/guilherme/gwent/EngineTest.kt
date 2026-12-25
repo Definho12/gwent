@@ -159,6 +159,22 @@ class EngineTest {
         assertTrue("modo fluido travado: ${made.fps} fps", made.fps >= 12)
     }
 
+    /** Formato "Mais fluida (teste)": 384 px, todos os quadros inteiros, até 590 KB, 10 s. */
+    @Test fun liteFormat() {
+        val src = Sources.open(ctx, asset("medio.mp4"))
+        val t0 = SystemClock.elapsedRealtime()
+        val made = Maker.makeAnimated(src, 0, src.durationMs, Framing.fill(src.width, src.height), Caption("Teste"), ctx.cacheDir, {}, lite = true)
+        src.close()
+        val ms = SystemClock.elapsedRealtime() - t0
+        val b = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(made.webp, 0, made.webp.size, b)
+        Report.log("formato fluido (teste): ${b.outWidth}x${b.outHeight}, ${made.fps} fps, ${made.durationMs} ms, ${made.webp.size / 1024} KB, fluid=${made.fluid}, em $ms ms")
+        Report.saveSticker("lite.webp", made.webp)
+        assertTrue(made.lite)
+        assertEquals(384, b.outWidth)
+        assertTrue("grande demais: ${made.webp.size}", made.webp.size <= com.guilherme.gwent.engine.Limits.LITE_TARGET_BYTES)
+    }
+
     @Test fun rotatedVideo() {
         val src = Sources.open(ctx, asset("rotated.mp4"))
         Report.log("rotated.mp4: ${src.width}x${src.height}")

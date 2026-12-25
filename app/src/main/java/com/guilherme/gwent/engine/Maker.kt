@@ -20,8 +20,10 @@ class MadeSticker(
     val fps: Int = 0, val durationMs: Long = 0,
     /** Saiu no "modo fluido" (um pouco menor e mais suave para ter mais quadros). */
     val fluid: Boolean = false,
+    /** Formato "Mais fluida (teste)": 384×384 e até 590 KB (fica num pacote separado). */
+    val lite: Boolean = false,
 ) {
-    fun withSound(sound: ByteArray?) = MadeSticker(webp, tray, animated, sound, fps, durationMs, fluid)
+    fun withSound(sound: ByteArray?) = MadeSticker(webp, tray, animated, sound, fps, durationMs, fluid, lite)
 }
 
 /** Transforma a mídia + enquadramento + texto em arquivos que o WhatsApp aceita. */
@@ -87,15 +89,16 @@ object Maker {
         progress: (Float) -> Unit,
         cancelled: () -> Boolean = { false },
         speed: Float = 1f,
+        lite: Boolean = false,
     ): MadeSticker {
         // 1ª tentativa: tamanho e nitidez normais
         val normal = try {
-            runAnimated(source, startMs, endMs, framing, caption, cacheDir, { progress(it * 0.6f) }, cancelled, speed, fluid = false)
+            runAnimated(source, startMs, endMs, framing, caption, cacheDir, { progress(it * 0.6f) }, cancelled, speed, fluid = false, lite = lite)
         } catch (e: TooBigException) { null }
         if (normal != null && normal.fps >= Plan.SMOOTH_FPS) { progress(1f); return normal }
         // Ficaria travada: "modo fluido" — figurinha um pouco menor e mais suave, quadros mesclados
         val fluid = try {
-            runAnimated(source, startMs, endMs, framing, caption, cacheDir, { progress(0.6f + it * 0.4f) }, cancelled, speed, fluid = true)
+            runAnimated(source, startMs, endMs, framing, caption, cacheDir, { progress(0.6f + it * 0.4f) }, cancelled, speed, fluid = true, lite = lite)
         } catch (e: TooBigException) { null }
         progress(1f)
         return when {
@@ -113,19 +116,22 @@ object Maker {
     private fun runAnimated(
         source: MediaSource, startMs: Long, endMs: Long, framing0: Framing, caption: Caption?,
         cacheDir: File, progress: (Float) -> Unit, cancelled: () -> Boolean, speed: Float, fluid: Boolean,
+        lite: Boolean = false,
     ): MadeSticker {
+        val out = if (lite) Limits.LITE_SIZE else Limits.SIZE      // lado do arquivo final
+        val target = if (lite) Limits.LITE_TARGET_BYTES else Limits.ANIMATED_TARGET_BYTES
         val (s, e) = Plan.clampRange(startMs, endMs, source.durationMs, Plan.maxSpan(speed))
         // duração da figurinha (o trecho fica mais curto ou mais longo conforme a velocidade)
         val duration = minOf(Limits.MAX_DURATION_MS, Math.round((e - s) / speed.toDouble()).coerceAtLeast(100))
         val storedFps = (source.nativeFps * speed).roundToInt().coerceIn(4, Limits.MAX_FPS)
         val total = Plan.frameCount(duration, storedFps)
         val framing = if (fluid) Framing(framing0.scale * FLUID_SCALE, framing0.dx * FLUID_SCALE, framing0.dy * FLUID_SCALE) else framing0
-        val store = FrameStore(File(cacheDir, "frames.raw"))
+        val store = FrameStore(File(cacheDir, "frames.raw"), out)
         var trayBytes: ByteArray? = null
         try {
             // 1) desenha todos os quadros uma vez e guarda num arquivo temporário
             val canvasBmp = Bitmap.createBitmap(Limits.SIZE, Limits.SIZE, Bitmap.Config.ARGB_8888)
-            val px = IntArray(Limits.SIZE * Limits.SIZE)
+            val px = IntArray(out * out)
             val soften = Paint(Paint.FILTER_BITMAP_FLAG)
             source.forEachFrame(s, e, storedFps / speed.toDouble()) { bmp, k ->
                 if (k >= total) return@forEachFrame
@@ -143,7 +149,14 @@ object Maker {
                     Renderer.render(bmp, source.width, source.height, framing, caption, canvasBmp)
                 }
                 if (k == 0) trayBytes = tray(canvasBmp)
-                canvasBmp.getPixels(px, 0, Limits.SIZE, 0, 0, Limits.SIZE, Limits.SIZE)
+                if (out == Limits.SIZE) {
+                    canvasBmp.getPixels(px, 0, out, 0, 0, out, out)
+                } else {
+                    // desenha em 512 (texto e enquadramento iguais) e reduz para o tamanho final
+                    val scaled = Bitmap.createScaledBitmap(canvasBmp, out, out, true)
+                    scaled.getPixels(px, 0, out, 0, 0, out, out)
+                    scaled.recycle()
+                }
                 store.write(px)
                 progress(0.45f * (k + 1) / total)
             }
@@ -155,16 +168,16 @@ object Maker {
             var tried = 0
             while (i < attempts.size) {
                 val a = attempts[i]
-                val bytes = encode(store, storedFps, duration, a, cancelled, blend = fluid || a.fps <= 15) { f ->
+                val bytes = encode(store, storedFps, duration, a, cancelled, blend = fluid || a.fps <= 15, size = out, allKey = lite) { f ->
                     val base = 0.45f + 0.55f * (tried / 3f).coerceAtMost(0.85f)
                     progress((base + f * 0.15f).coerceAtMost(0.98f))
                 }
                 tried++
-                if (bytes.size <= Limits.ANIMATED_TARGET_BYTES) {
+                if (bytes.size <= target) {
                     progress(1f)
-                    return MadeSticker(bytes, trayBytes!!, animated = true, fps = a.fps, durationMs = duration, fluid = fluid)
+                    return MadeSticker(bytes, trayBytes!!, animated = true, fps = a.fps, durationMs = duration, fluid = fluid, lite = lite)
                 }
-                i += Plan.skip(bytes.size.toLong(), Limits.ANIMATED_TARGET_BYTES.toLong())
+                i += Plan.skip(bytes.size.toLong(), target.toLong())
                 if (i >= attempts.size && attempts.last() != a) i = attempts.size - 1
             }
             throw TooBigException()
@@ -175,15 +188,18 @@ object Maker {
 
     private fun encode(
         store: FrameStore, storedFps: Int, duration: Long, a: Attempt,
-        cancelled: () -> Boolean, blend: Boolean = false, progress: (Float) -> Unit,
+        cancelled: () -> Boolean, blend: Boolean = false, size: Int = Limits.SIZE, allKey: Boolean = false,
+        progress: (Float) -> Unit,
     ): ByteArray {
         val picks = Plan.pick(store.count, storedFps, duration, a.fps)
-        // quadro-chave no máximo a cada ~4 s (e no mínimo a cada ~2 s)
-        val kmax = maxOf(8, a.fps * 4)
-        val enc = NativeWebp.encoderNew(Limits.SIZE, Limits.SIZE, kmax / 2 + 1, kmax)
+        // quadro-chave no máximo a cada ~4 s (e no mínimo a cada ~2 s);
+        // no formato de teste, todo quadro é inteiro (como na figurinha do outro app: sem "rachaduras")
+        val kmax = if (allKey) 1 else maxOf(8, a.fps * 4)
+        val kmin = if (allKey) 0 else kmax / 2 + 1
+        val enc = NativeWebp.encoderNew(size, size, kmin, kmax)
         if (enc == 0L) throw IllegalStateException("Falha ao iniciar o codificador")
         try {
-            val px = IntArray(Limits.SIZE * Limits.SIZE)
+            val px = IntArray(size * size)
             val mix = if (blend) Blender(px.size) else null
             picks.forEachIndexed { k, idx ->
                 if (cancelled()) throw InterruptedException()
@@ -234,8 +250,8 @@ private class Blender(size: Int) {
 }
 
 /** Guarda quadros 512×512 num arquivo temporário (para não estourar a memória). */
-class FrameStore(private val file: File) : AutoCloseable {
-    private val frameBytes = Limits.SIZE * Limits.SIZE * 4
+class FrameStore(private val file: File, side: Int = Limits.SIZE) : AutoCloseable {
+    private val frameBytes = side * side * 4
     private val raf = RandomAccessFile(file, "rw").apply { setLength(0) }
     private val buf: ByteBuffer = ByteBuffer.allocateDirect(frameBytes).order(ByteOrder.nativeOrder())
     var count = 0; private set

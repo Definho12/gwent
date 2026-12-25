@@ -14,6 +14,13 @@ object Limits {
     const val MAX_STICKERS = 30
     const val MIN_STICKERS = 3
     const val MAX_FPS = 30
+    /**
+     * "Mais fluida (teste)": formato que o site luizflb.com.br/figurinhas usa e o WhatsApp aceita
+     * na prática (figurinha real que ele mandou: 384×384, 603 KB, 15 fps, todos os quadros inteiros),
+     * embora a documentação peça 512×512 e até 500 KB.
+     */
+    const val LITE_SIZE = 384
+    const val LITE_TARGET_BYTES = 590 * 1024
     /** Margem de segurança abaixo do limite de 500 KB. */
     const val ANIMATED_TARGET_BYTES = ANIMATED_MAX_BYTES - 12 * 1024
     const val STATIC_TARGET_BYTES = STATIC_MAX_BYTES - 2 * 1024

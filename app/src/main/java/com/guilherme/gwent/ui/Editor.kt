@@ -127,6 +127,9 @@ fun EditorScreen(
     var speed by remember { mutableFloatStateOf(1f) }
     var hasAudio by remember { mutableStateOf(false) }
     var withSound by remember { mutableStateOf(true) }
+    // formato "Mais fluida (teste)" (384 px, até 590 KB, como o site luizflb.com.br) — lembrado
+    val prefs = remember { ctx.getSharedPreferences("gwent", android.content.Context.MODE_PRIVATE) }
+    var lite by remember { mutableStateOf(prefs.getBoolean("lite", false)) }
     var preview by remember { mutableStateOf<Bitmap?>(null) }
     var cutout by remember { mutableStateOf<Bitmap?>(null) }
     var framing by remember { mutableStateOf(Framing(1f)) }
@@ -253,7 +256,7 @@ fun EditorScreen(
                 val made = withContext(worker) {
                     if (asAnimation) {
                         val made = Maker.makeAnimated(s, start, end, framing, caption, ctx.cacheDir,
-                            progress = { progress = it }, cancelled = { cancelled }, speed = speed)
+                            progress = { progress = it }, cancelled = { cancelled }, speed = speed, lite = lite)
                         if (hasAudio && withSound && uri != null) {
                             // som do mesmo trecho e na mesma velocidade da animação
                             val (cs, ce) = Plan.clampRange(start, end, s.durationMs, Plan.maxSpan(speed))
@@ -431,6 +434,21 @@ fun EditorScreen(
                                 }
                             }
                         }
+                        Spacer(Modifier.height(12.dp))
+                        Text("Formato", style = MaterialTheme.typography.bodySmall, color = Gw.Text)
+                        Spacer(Modifier.height(6.dp))
+                        SegmentRow(listOf("Normal", "Mais fluida (teste)"), if (lite) 1 else 0, Modifier.fillMaxWidth()) {
+                            lite = it == 1
+                            prefs.edit().putBoolean("lite", lite).apply()
+                        }
+                        if (lite) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "Como o outro app: 384 px e até 590 KB, acima do limite oficial do WhatsApp — por isso " +
+                                    "vai para um pacote separado. Se o WhatsApp recusar esse pacote, volte para Normal.",
+                                style = MaterialTheme.typography.bodySmall, color = Gw.Muted,
+                            )
+                        }
                         if (hasAudio) {
                             Spacer(Modifier.height(12.dp))
                             Text("Som", style = MaterialTheme.typography.bodySmall, color = Gw.Text)
@@ -495,7 +513,8 @@ fun EditorScreen(
 
                 // Pacote de destino
                 Spacer(Modifier.height(16.dp))
-                val options = packs.filter { it.animated == asAnimation && !it.full }
+                val wantLite = asAnimation && lite
+                val options = packs.filter { it.animated == asAnimation && it.lite == wantLite && !it.full }
                 val current = options.firstOrNull { it.id == chosenPack } ?: options.lastOrNull()
                 var open by remember { mutableStateOf(false) }
                 Box {
@@ -521,7 +540,7 @@ fun EditorScreen(
                         DropdownMenuItem(text = { Text("+ Pacote novo") }, onClick = {
                             open = false
                             scope.launch {
-                                val p = withContext(Dispatchers.IO) { Packs.create(ctx, asAnimation) }
+                                val p = withContext(Dispatchers.IO) { Packs.create(ctx, asAnimation, lite = asAnimation && lite) }
                                 chosenPack = p.id
                             }
                         })
@@ -549,7 +568,7 @@ fun EditorScreen(
                     if (index < uris.size - 1) "Criar e ir para a próxima" else "Criar figurinha",
                     Modifier.fillMaxWidth(), enabled = ready,
                 ) {
-                    val opts = packs.filter { it.animated == asAnimation && !it.full }
+                    val opts = packs.filter { it.animated == asAnimation && it.lite == (asAnimation && lite) && !it.full }
                     if (chosenPack == null || opts.none { it.id == chosenPack }) chosenPack = opts.lastOrNull()?.id
                     create()
                 }
