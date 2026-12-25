@@ -159,36 +159,25 @@ class EngineTest {
         assertTrue("modo fluido travado: ${made.fps} fps", made.fps >= 12)
     }
 
-    /** Formato "Mais fluida (teste)": 384 px, todos os quadros inteiros, até 590 KB, 10 s. */
-    @Test fun liteFormat() {
-        val src = Sources.open(ctx, asset("medio.mp4"))
+    /** Prioridade "Fluidez": mesmo o vídeo que só tem chiadeira sai com ≥20 fps. */
+    @Test fun smoothPriority() {
+        val src = Sources.open(ctx, asset("noise.mp4"))
         val t0 = SystemClock.elapsedRealtime()
-        val made = Maker.makeAnimated(src, 0, src.durationMs, Framing.fill(src.width, src.height), Caption("Teste"), ctx.cacheDir, {}, lite = true)
+        val made = Maker.makeAnimated(src, 0, src.durationMs, Framing.fill(src.width, src.height), Caption("Teste"), ctx.cacheDir, {}, smooth = true)
         src.close()
-        val ms = SystemClock.elapsedRealtime() - t0
-        val b = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        android.graphics.BitmapFactory.decodeByteArray(made.webp, 0, made.webp.size, b)
-        Report.log("formato fluido (teste): ${b.outWidth}x${b.outHeight}, ${made.fps} fps, ${made.durationMs} ms, ${made.webp.size / 1024} KB, fluid=${made.fluid}, em $ms ms")
-        Report.saveSticker("lite.webp", made.webp)
-        assertTrue(made.lite)
-        assertEquals(384, b.outWidth)
-        assertTrue("grande demais: ${made.webp.size}", made.webp.size <= com.guilherme.gwent.engine.Limits.LITE_TARGET_BYTES)
+        Report.log("fluidez: ${made.fps} fps, ${made.webp.size / 1024} KB, fluid=${made.fluid}, em ${SystemClock.elapsedRealtime() - t0} ms")
+        Report.saveSticker("fluidez.webp", made.webp)
+        assertTrue("fluidez: ${made.fps} fps", made.fps >= 20)
+        assertTrue(made.webp.size <= com.guilherme.gwent.engine.Limits.ANIMATED_MAX_BYTES)
     }
 
-    /** Laboratório: as versões sem regras saem do tamanho pedido e cabem no limite de cada uma. */
-    @Test fun labFormats() {
-        for (f in com.guilherme.gwent.engine.Format.LAB) {
-            val src = Sources.open(ctx, asset("noise.mp4"))
-            val t0 = SystemClock.elapsedRealtime()
-            val made = Maker.makeAnimated(src, 0, src.durationMs, Framing.fill(src.width, src.height), null, ctx.cacheDir, {}, format = f)
-            src.close()
-            val b = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            android.graphics.BitmapFactory.decodeByteArray(made.webp, 0, made.webp.size, b)
-            Report.log("lab ${f.label}: ${b.outWidth}px, ${made.fps} fps, ${made.webp.size / 1024} KB, fluid=${made.fluid}, em ${SystemClock.elapsedRealtime() - t0} ms")
-            assertEquals(f.side, b.outWidth)
-            assertEquals(f.tag, made.tag)
-            assertTrue(made.webp.size <= f.bytes)
-        }
+    /** Vídeo real pesado de 10 s com prioridade "Fluidez" (asset big60: 60 fps). */
+    @Test fun smoothLong() {
+        val src = Sources.open(ctx, asset("big60.mp4"))
+        val t0 = SystemClock.elapsedRealtime()
+        val made = Maker.makeAnimated(src, 0, src.durationMs, Framing.fill(src.width, src.height), null, ctx.cacheDir, {}, smooth = true)
+        src.close()
+        Report.log("fluidez big60 (${src.durationMs} ms): ${made.fps} fps, ${made.webp.size / 1024} KB, fluid=${made.fluid}, em ${SystemClock.elapsedRealtime() - t0} ms")
     }
 
     @Test fun rotatedVideo() {

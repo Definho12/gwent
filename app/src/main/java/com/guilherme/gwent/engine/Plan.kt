@@ -14,13 +14,7 @@ object Limits {
     const val MAX_STICKERS = 30
     const val MIN_STICKERS = 3
     const val MAX_FPS = 30
-    /**
-     * "Mais fluida (teste)": formato que o site luizflb.com.br/figurinhas usa e o WhatsApp aceita
-     * na prática (figurinha real que ele mandou: 384×384, 603 KB, 15 fps, todos os quadros inteiros),
-     * embora a documentação peça 512×512 e até 500 KB.
-     */
-    const val LITE_SIZE = 384
-    const val LITE_TARGET_BYTES = 590 * 1024
+
     /** Margem de segurança abaixo do limite de 500 KB. */
     const val ANIMATED_TARGET_BYTES = ANIMATED_MAX_BYTES - 12 * 1024
     const val STATIC_TARGET_BYTES = STATIC_MAX_BYTES - 2 * 1024
@@ -33,8 +27,18 @@ data class Attempt(val fps: Int, val quality: Float)
 object Plan {
 
     /** Tentativas em ordem, da mais bonita (e pesada) para a mais leve. */
-    fun attempts(maxFps: Int): List<Attempt> {
+    fun attempts(maxFps: Int, minFps: Int = 0): List<Attempt> {
         val top = maxFps.coerceIn(1, Limits.MAX_FPS)
+        if (minFps > 0) {
+            // Prioridade "Fluidez": nunca abaixo de minFps; a qualidade pode cair bastante
+            val floor = minOf(minFps, top)
+            val fl = listOf(top, 24, minFps).filter { it in floor..top }.distinct()
+            val l = mutableListOf<Attempt>()
+            fl.forEachIndexed { i, f ->
+                (if (i == 0) listOf(50f, 35f, 22f, 12f, 5f) else listOf(22f, 12f, 5f)).forEach { l += Attempt(f, it) }
+            }
+            return l
+        }
         // fluidez primeiro: baixa a qualidade antes de tirar quadros (figurinha "travada" incomoda mais)
         val fpsList = listOf(top, 24, 20, 15, 12, 10, 8, 6).filter { it <= top }.distinct()
         val list = mutableListOf<Attempt>()
@@ -85,6 +89,8 @@ object Plan {
 
     /** Abaixo disso a animação já parece travada. */
     const val SMOOTH_FPS = 12
+    /** Prioridade "Fluidez": mínimo de quadros por segundo. */
+    const val SMOOTH_MIN_FPS = 20
 
     /**
      * Se a figurinha precisou cair para [fps] para caber, sugere um trecho mais curto (ms, já na

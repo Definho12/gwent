@@ -31,23 +31,18 @@ class MadeSticker(
 
 /** Transforma a mídia + enquadramento + texto em arquivos que o WhatsApp aceita. */
 /**
- * Formato da animação: lado do arquivo, limite de tamanho e se todo quadro é inteiro.
- * O Laboratório ignora as regras do WhatsApp para descobrir até onde ele aceita e toca.
+ * Formato da animação. O WhatsApp só aceita pacotes com 512×512 e até 500 KB (testado no celular dele
+ * em 25/12: 384 px ou acima de 500 KB = pacote recusado). Todo quadro inteiro tirou as "rachaduras"
+ * e quase não pesa mais.
  */
-data class Format(val side: Int, val bytes: Int, val allKey: Boolean, val tag: String = "", val label: String = "") {
+data class Format(val side: Int, val bytes: Int, val allKey: Boolean) {
     companion object {
-        val NORMAL = Format(Limits.SIZE, Limits.ANIMATED_TARGET_BYTES, false)
-        val LITE = Format(Limits.LITE_SIZE, Limits.LITE_TARGET_BYTES, true, "lite")
-        // Rodada 2 (25/12): 384 px a 590 KB+ e 512 px acima de 1 MB foram recusados.
-        // Cada versão muda uma coisa só, para achar a regra que o WhatsApp aplica de verdade.
-        val LAB = listOf(
-            Format(512, 500 * 1024, true, "lab5", "512 px · 500 KB"),   // só os quadros inteiros
-            Format(512, 600 * 1024, true, "lab6", "512 px · 600 KB"),   // passa um pouco do peso
-            Format(512, 800 * 1024, true, "lab7", "512 px · 800 KB"),   // passa bem do peso
-            Format(384, 450 * 1024, true, "lab8", "384 px · 450 KB"),   // só o tamanho menor
-        )
+        val NORMAL = Format(Limits.SIZE, Limits.ANIMATED_TARGET_BYTES, true)
     }
 }
+
+/** Visual "suavizado": vídeo ocupa [scale] do quadrado (resto transparente) e passa por [detail] px. */
+data class Look(val scale: Float, val detail: Int)
 
 object Maker {
 
@@ -111,17 +106,29 @@ object Maker {
         progress: (Float) -> Unit,
         cancelled: () -> Boolean = { false },
         speed: Float = 1f,
-        lite: Boolean = false,
-        format: Format = if (lite) Format.LITE else Format.NORMAL,
+        format: Format = Format.NORMAL,
+        smooth: Boolean = false,
     ): MadeSticker {
+        if (smooth) {
+            // Prioridade "Fluidez": garante pelo menos SMOOTH_MIN_FPS, perdendo nitidez aos poucos
+            val n = SMOOTH_LOOKS.size
+            for ((i, look) in SMOOTH_LOOKS.withIndex()) {
+                val made = try {
+                    runAnimated(source, startMs, endMs, framing, caption, cacheDir, { progress((i + it) / (n + 1)) },
+                        cancelled, speed, look, format, minFps = Plan.SMOOTH_MIN_FPS)
+                } catch (e: TooBigException) { null }
+                if (made != null) { progress(1f); return made }
+            }
+            // nem assim coube: segue o caminho normal (vai sair com menos quadros)
+        }
         // 1ª tentativa: tamanho e nitidez normais
         val normal = try {
-            runAnimated(source, startMs, endMs, framing, caption, cacheDir, { progress(it * 0.6f) }, cancelled, speed, fluid = false, format = format)
+            runAnimated(source, startMs, endMs, framing, caption, cacheDir, { progress(it * 0.6f) }, cancelled, speed, null, format)
         } catch (e: TooBigException) { null }
         if (normal != null && normal.fps >= Plan.SMOOTH_FPS) { progress(1f); return normal }
         // Ficaria travada: "modo fluido" — figurinha um pouco menor e mais suave, quadros mesclados
         val fluid = try {
-            runAnimated(source, startMs, endMs, framing, caption, cacheDir, { progress(0.6f + it * 0.4f) }, cancelled, speed, fluid = true, format = format)
+            runAnimated(source, startMs, endMs, framing, caption, cacheDir, { progress(0.6f + it * 0.4f) }, cancelled, speed, FLUID_LOOK, format)
         } catch (e: TooBigException) { null }
         progress(1f)
         return when {
@@ -131,25 +138,26 @@ object Maker {
         }
     }
 
-    /** No modo fluido, o vídeo ocupa esta fração do quadrado (o resto fica transparente). */
+    /** No modo fluido, o vídeo ocupa 81% do quadrado (o resto fica transparente) e é suavizado a 288 px. */
     const val FLUID_SCALE = 0.81f
-    /** ...e é suavizado passando por esta resolução. */
-    private const val FLUID_DETAIL = 288
+    private val FLUID_LOOK = Look(FLUID_SCALE, 288)
+    /** Prioridade "Fluidez": degraus de suavização, do mais nítido ao mais suave. */
+    private val SMOOTH_LOOKS = listOf(Look(1f, 320), Look(FLUID_SCALE, 288), Look(0.7f, 256), Look(0.6f, 224))
 
     private fun runAnimated(
         source: MediaSource, startMs: Long, endMs: Long, framing0: Framing, caption: Caption?,
-        cacheDir: File, progress: (Float) -> Unit, cancelled: () -> Boolean, speed: Float, fluid: Boolean,
-        format: Format = Format.NORMAL,
+        cacheDir: File, progress: (Float) -> Unit, cancelled: () -> Boolean, speed: Float, look: Look?,
+        format: Format = Format.NORMAL, minFps: Int = 0,
     ): MadeSticker {
+        val fluid = look != null
         val out = format.side            // lado do arquivo final
         val target = format.bytes
-        val lite = format != Format.NORMAL
         val (s, e) = Plan.clampRange(startMs, endMs, source.durationMs, Plan.maxSpan(speed))
         // duração da figurinha (o trecho fica mais curto ou mais longo conforme a velocidade)
         val duration = minOf(Limits.MAX_DURATION_MS, Math.round((e - s) / speed.toDouble()).coerceAtLeast(100))
         val storedFps = (source.nativeFps * speed).roundToInt().coerceIn(4, Limits.MAX_FPS)
         val total = Plan.frameCount(duration, storedFps)
-        val framing = if (fluid) Framing(framing0.scale * FLUID_SCALE, framing0.dx * FLUID_SCALE, framing0.dy * FLUID_SCALE) else framing0
+        val framing = if (look != null) Framing(framing0.scale * look.scale, framing0.dx * look.scale, framing0.dy * look.scale) else framing0
         val store = FrameStore(File(cacheDir, "frames.raw"), out)
         var trayBytes: ByteArray? = null
         try {
@@ -160,10 +168,10 @@ object Maker {
             source.forEachFrame(s, e, storedFps / speed.toDouble()) { bmp, k ->
                 if (k >= total) return@forEachFrame
                 if (cancelled()) throw InterruptedException()
-                if (fluid) {
+                if (look != null) {
                     Renderer.render(bmp, source.width, source.height, framing, null, canvasBmp)
                     // suaviza: reduz e amplia de volta (tira detalhe fino, que é o que mais pesa)
-                    val small = Bitmap.createScaledBitmap(canvasBmp, FLUID_DETAIL, FLUID_DETAIL, true)
+                    val small = Bitmap.createScaledBitmap(canvasBmp, look.detail, look.detail, true)
                     canvasBmp.eraseColor(0)
                     val c = Canvas(canvasBmp)
                     c.drawBitmap(small, null, android.graphics.Rect(0, 0, Limits.SIZE, Limits.SIZE), soften)
@@ -187,7 +195,7 @@ object Maker {
             if (store.count == 0) throw UnsupportedMediaException("Não consegui ler os quadros.")
 
             // 2) tenta comprimir, baixando qualidade/fps até caber
-            val attempts = Plan.attempts(storedFps)
+            val attempts = Plan.attempts(storedFps, minFps)
             var i = 0
             var tried = 0
             while (i < attempts.size) {
@@ -199,7 +207,7 @@ object Maker {
                 tried++
                 if (bytes.size <= target) {
                     progress(1f)
-                    return MadeSticker(bytes, trayBytes!!, animated = true, fps = a.fps, durationMs = duration, fluid = fluid, lite = format.tag == "lite", tag = if (format.tag == "lite") "" else format.tag, label = format.label)
+                    return MadeSticker(bytes, trayBytes!!, animated = true, fps = a.fps, durationMs = duration, fluid = fluid)
                 }
                 i += Plan.skip(bytes.size.toLong(), target.toLong())
                 if (i >= attempts.size && attempts.last() != a) i = attempts.size - 1
