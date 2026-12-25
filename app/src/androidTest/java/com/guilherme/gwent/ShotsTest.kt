@@ -64,6 +64,21 @@ class ShotsTest {
         device.takeScreenshot(Report.file(name))
     }
 
+    @Test fun soundFlow() {
+        val video = publish("clip_audio.mp4", "video/mp4", true)
+        share(video, "video/mp4")
+        need("editor-som", waitFor(By.text("Com som"), 20_000))
+        device.findObject(By.scrollable(true))?.scroll(androidx.test.uiautomator.Direction.DOWN, 1f)
+        shot("10-editor-com-som.png")
+        waitFor(By.text("Criar figurinha"), 5_000)?.click()
+        need("pacote-som", waitFor(By.textContains("WhatsApp"), 90_000))
+        shot("11-pacote-com-som.png")
+        waitFor(By.text("♪"), 5_000)?.click()
+        need("ouvir", waitFor(By.text("Ouvir som ♪"), 5_000))
+        shot("12-ouvir-som.png")
+        device.pressBack()
+    }
+
     @Test fun flow() {
         // Vídeo → figurinha animada
         val video = publish("clip.mp4", "video/mp4", true)

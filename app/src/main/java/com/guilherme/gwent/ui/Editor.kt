@@ -71,7 +71,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.guilherme.gwent.data.Packs
 import com.guilherme.gwent.data.WhatsApp
+import com.guilherme.gwent.engine.Audio
 import com.guilherme.gwent.engine.BgRemover
+import com.guilherme.gwent.engine.VideoSource
 import com.guilherme.gwent.engine.Caption
 import com.guilherme.gwent.engine.CaptionPos
 import com.guilherme.gwent.engine.Framing
@@ -122,6 +124,8 @@ fun EditorScreen(
     var end by remember { mutableLongStateOf(0L) }
     var stillAt by remember { mutableLongStateOf(0L) }
     var speed by remember { mutableFloatStateOf(1f) }
+    var hasAudio by remember { mutableStateOf(false) }
+    var withSound by remember { mutableStateOf(true) }
     var preview by remember { mutableStateOf<Bitmap?>(null) }
     var cutout by remember { mutableStateOf<Bitmap?>(null) }
     var framing by remember { mutableStateOf(Framing(1f)) }
@@ -160,6 +164,8 @@ fun EditorScreen(
             speed = 1f
             stillAt = 0L
             framing = Framing.fill(s.width, s.height)
+            hasAudio = s is VideoSource && withContext(worker) { Audio.hasAudio(ctx, uri) }
+            withSound = true
             source = s
         } catch (e: UnsupportedMediaException) {
             openError = e.message
@@ -231,8 +237,13 @@ fun EditorScreen(
             try {
                 val made = withContext(worker) {
                     if (asAnimation) {
-                        Maker.makeAnimated(s, start, end, framing, caption, ctx.cacheDir,
+                        val made = Maker.makeAnimated(s, start, end, framing, caption, ctx.cacheDir,
                             progress = { progress = it }, cancelled = { cancelled }, speed = speed)
+                        if (hasAudio && withSound && uri != null) {
+                            // som do mesmo trecho e na mesma velocidade da animação
+                            val (cs, ce) = Plan.clampRange(start, end, s.durationMs, Plan.maxSpan(speed))
+                            made.withSound(Audio.makeSound(ctx, uri, cs, ce, speed))
+                        } else made
                     } else {
                         val bmp = cutout ?: s.frameAt(stillAt, 2048)
                         Maker.makeStatic(bmp, s.width, s.height, framing, caption)
@@ -401,6 +412,22 @@ fun EditorScreen(
                                     val (cs, ce) = Plan.clampRange(start, end, s.durationMs, Plan.maxSpan(v))
                                     start = cs; end = ce
                                 }
+                            }
+                        }
+                        if (hasAudio) {
+                            Spacer(Modifier.height(12.dp))
+                            Text("Som", style = MaterialTheme.typography.bodySmall, color = Gw.Text)
+                            Spacer(Modifier.height(6.dp))
+                            SegmentRow(listOf("Com som", "Sem som"), if (withSound) 0 else 1, Modifier.fillMaxWidth()) {
+                                withSound = it == 0
+                            }
+                            if (withSound) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    "O som toca quando alguém toca na figurinha (WhatsApp atualizado)." +
+                                        if (speed != 1f) " Em outra velocidade ele fica mais agudo ou mais grave." else "",
+                                    style = MaterialTheme.typography.bodySmall, color = Gw.Muted,
+                                )
                             }
                         }
                     } else {

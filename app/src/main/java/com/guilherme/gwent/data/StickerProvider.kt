@@ -59,12 +59,15 @@ class StickerProvider : ContentProvider() {
             M_ALL -> packCursor(packs)
             M_ONE -> packCursor(packs.filter { it.id == uri.lastPathSegment })
             M_STICKERS -> {
-                val c = MatrixCursor(arrayOf("sticker_file_name", "sticker_emoji", "sticker_accessibility_text"))
+                val c = MatrixCursor(arrayOf("sticker_file_name", "sticker_emoji", "sticker_accessibility_text", "sticker_sound_file_name"))
                 packs.firstOrNull { it.id == uri.lastPathSegment }?.let { p ->
                     Plan.padded(p.stickers.size).forEachIndexed { i, idx ->
                         val st = p.stickers[idx]
-                        val name = if (i < p.stickers.size) st.file else "$DUP${i}_${st.file}"
-                        c.addRow(arrayOf<Any>(name, st.emoji, "Figurinha"))
+                        val dup = i >= p.stickers.size
+                        val name = if (!dup) st.file else "$DUP${i}_${st.file}"
+                        // som opcional (WhatsApp 2.26.48.10+); vazio = figurinha sem som
+                        val sound = st.sound?.let { if (!dup) it else "$DUP${i}_$it" } ?: ""
+                        c.addRow(arrayOf<Any>(name, st.emoji, if (st.sound != null) "Figurinha com som" else "Figurinha", sound))
                     }
                 }
                 c.setNotificationUri(ctx.contentResolver, uri)
@@ -103,7 +106,12 @@ class StickerProvider : ContentProvider() {
         M_ALL -> "vnd.android.cursor.dir/vnd.$auth.$METADATA"
         M_ONE -> "vnd.android.cursor.item/vnd.$auth.$METADATA"
         M_STICKERS -> "vnd.android.cursor.dir/vnd.$auth.$STICKERS"
-        M_ASSET -> if (uri.lastPathSegment?.endsWith(".png") == true) "image/png" else "image/webp"
+        M_ASSET -> when {
+            uri.lastPathSegment?.endsWith(".png") == true -> "image/png"
+            uri.lastPathSegment?.endsWith(".opus") == true -> "audio/ogg"
+            uri.lastPathSegment?.endsWith(".m4a") == true -> "audio/mp4"
+            else -> "image/webp"
+        }
         else -> throw IllegalArgumentException("URI desconhecida: $uri")
     }
 

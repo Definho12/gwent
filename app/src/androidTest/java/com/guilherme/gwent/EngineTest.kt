@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.guilherme.gwent.data.Packs
 import com.guilherme.gwent.data.StickerProvider
+import com.guilherme.gwent.engine.Audio
 import com.guilherme.gwent.engine.Caption
 import com.guilherme.gwent.engine.Framing
 import com.guilherme.gwent.engine.GifSource
@@ -165,6 +166,94 @@ class EngineTest {
         val f3 = Maker.makeAnimated(v3, 0, 4_000, Framing.fill(v3.width, v3.height), null, ctx.cacheDir, {}, speed = 3f)
         v3.close()
         checkAnimated("clip.mp4 3x", f3, 0)
+    }
+
+    /** Figurinha com som: áudio no tempo certo, Opus mono 48 kHz, sem buracos, regras do WhatsApp. */
+    @Test fun soundSticker() {
+        val uri = asset("clip_audio.mp4")
+        assertTrue("clip_audio tem som", Audio.hasAudio(ctx, uri))
+        assertTrue("clip sem som", !Audio.hasAudio(ctx, asset("clip.mp4")))
+
+        // o apito está em 2,0–2,5 s do vídeo; cortando de 1,5 s, ele tem que cair em 0,5–1,0 s
+        val pcm = Audio.extract(ctx, uri, 1_500, 4_000)
+        assertEquals("amostras de 2,5 s a 48 kHz", 120_000, pcm.size)
+        fun rms(fromMs: Int, toMs: Int): Double {
+            var s = 0.0
+            for (i in fromMs * 48 until toMs * 48) s += pcm[i].toDouble() * pcm[i]
+            return Math.sqrt(s / ((toMs - fromMs) * 48))
+        }
+        val before = rms(300, 480); val during = rms(520, 980); val after = rms(1_020, 1_200)
+        Report.log("som: rms antes=${before.toInt()} durante=${during.toInt()} depois=${after.toInt()}")
+        assertTrue("apito no lugar certo", during > before * 8 && during > after * 8)
+        // borda do apito com precisão de ~10 ms
+        var edge = -1
+        for (ms in 400 until 700) if (rms(ms, ms + 5) > during / 3) { edge = ms; break }
+        Report.log("som: apito começa em $edge ms (esperado 500)")
+        assertTrue("começo do apito em ${edge} ms", edge in 485..515)
+
+        val t0 = SystemClock.elapsedRealtime()
+        val opus = Audio.makeSound(ctx, uri, 1_500, 4_000)
+        val r = OggCheck.check(opus)
+        Report.log("som: ${r.bytes} bytes, ${r.durationMs} ms, ${r.pages} páginas, buracos=${r.gaps}, OggOpus=${r.oggOpus}, em ${SystemClock.elapsedRealtime() - t0} ms")
+        assertTrue(r.oggOpus); assertEquals(0, r.gaps); assertEquals(2_500L, r.durationMs)
+        assertTrue(r.bytes <= Audio.MAX_SOUND_BYTES)
+        Report.saveSticker("som.opus", opus)
+
+        // 10 s cravados (limite) e 2x de velocidade
+        val ten = OggCheck.check(Audio.makeSound(ctx, uri, 0, 6_000, 0.6f))
+        Report.log("som 0,6x de 6 s: ${ten.durationMs} ms, ${ten.bytes} bytes, buracos=${ten.gaps}")
+        assertEquals(10_000L, ten.durationMs); assertEquals(0, ten.gaps)
+        val fast = OggCheck.check(Audio.makeSound(ctx, uri, 1_000, 5_000, 2f))
+        assertEquals(2_000L, fast.durationMs); assertEquals(0, fast.gaps)
+
+        // vai para um pacote: provider entrega o som, completa o pacote e muda a versão
+        val v = Sources.open(ctx, uri)
+        val made = Maker.makeAnimated(v, 1_500, 4_000, Framing.fill(v.width, v.height), null, ctx.cacheDir, {}).withSound(opus)
+        v.close()
+        val pack0 = Packs.create(ctx, true, "Com som")
+        val pack = Packs.add(ctx, made, pack0.id)
+        assertTrue("versão mudou", pack.version > pack0.version)
+        val auth = StickerProvider.authority(ctx.packageName)
+        val rows = mutableListOf<Pair<String, String>>()
+        ctx.contentResolver.query(Uri.parse("content://$auth/stickers/${pack.id}"), null, null, null, null)!!.use { c ->
+            val si = c.getColumnIndexOrThrow("sticker_sound_file_name")
+            while (c.moveToNext()) rows += c.getString(0) to c.getString(si)
+        }
+        Report.log("som no provider: $rows")
+        assertEquals("pacote completado até 3", 3, rows.size)
+        rows.forEach { (img, snd) ->
+            assertTrue(snd.endsWith(".opus") && snd.length <= 128)
+            ctx.contentResolver.openAssetFileDescriptor(Uri.parse("content://$auth/stickers_asset/${pack.id}/$snd"), "r")!!.use {
+                assertEquals(opus.size.toLong(), it.length)
+            }
+            ctx.contentResolver.openAssetFileDescriptor(Uri.parse("content://$auth/stickers_asset/${pack.id}/$img"), "r")!!.close()
+        }
+        assertEquals("audio/ogg", ctx.contentResolver.getType(Uri.parse("content://$auth/stickers_asset/${pack.id}/${rows[0].second}")))
+        ctx.contentResolver.query(Uri.parse("content://$auth/metadata/${pack.id}"), null, null, null, null)!!.use { c ->
+            c.moveToFirst()
+            assertEquals(pack.version.toString(), c.getString(c.getColumnIndexOrThrow("image_data_version")))
+        }
+        Packs.deletePack(ctx, pack.id)
+    }
+
+    /** O vídeo que ele pediu para testar (se estiver nos assets de teste). */
+    @Test fun mamatoFluida() {
+        val name = "mamato-fluida.mp4"
+        if (!testCtx.assets.list("")!!.contains(name)) { Report.log("mamato: arquivo não está nos testes"); return }
+        val uri = asset(name)
+        val v = Sources.open(ctx, uri)
+        val end = minOf(v.durationMs, 10_000L)
+        Report.log("mamato: ${v.width}x${v.height}, ${v.durationMs} ms, ${v.nativeFps} fps, som=${Audio.hasAudio(ctx, uri)}")
+        val t0 = SystemClock.elapsedRealtime()
+        val made = Maker.makeAnimated(v, 0, end, Framing.fill(v.width, v.height), null, ctx.cacheDir, {})
+        v.close()
+        checkAnimated("mamato", made, SystemClock.elapsedRealtime() - t0)
+        val opus = Audio.makeSound(ctx, uri, 0, end)
+        val r = OggCheck.check(opus)
+        Report.log("mamato som: ${r.bytes} bytes, ${r.durationMs} ms, buracos=${r.gaps}")
+        assertTrue(r.oggOpus); assertEquals(0, r.gaps); assertEquals(end, r.durationMs)
+        Report.saveSticker("mamato.webp", made.webp)
+        Report.saveSticker("mamato.opus", opus)
     }
 
     @Test fun providerServesPackToWhatsApp() {

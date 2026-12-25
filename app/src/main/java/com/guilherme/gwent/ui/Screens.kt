@@ -207,6 +207,13 @@ fun PackScreen(
                             model = Packs.file(ctx, pack.id, st.file), contentDescription = null,
                             imageLoader = Images.get(ctx), modifier = Modifier.fillMaxSize(),
                         )
+                        if (st.sound != null) {
+                            Box(
+                                Modifier.align(Alignment.BottomEnd).size(24.dp).clip(RoundedCornerShape(50))
+                                    .background(Gw.Bg.copy(alpha = 0.85f)),
+                                contentAlignment = Alignment.Center,
+                            ) { Text("♪", color = Gw.Accent, style = MaterialTheme.typography.bodySmall) }
+                        }
                     }
                 }
                 if (!pack.full) {
@@ -266,6 +273,9 @@ fun PackScreen(
         )
     }
     selected?.let { file ->
+        val soundFile = pack.stickers.firstOrNull { it.file == file }?.sound?.let { Packs.file(ctx, pack.id, it) }
+        val player = remember(file) { arrayOfNulls<android.media.MediaPlayer>(1) }
+        androidx.compose.runtime.DisposableEffect(file) { onDispose { player[0]?.release(); player[0] = null } }
         AlertDialog(
             onDismissRequest = { selected = null },
             text = {
@@ -278,7 +288,19 @@ fun PackScreen(
                 }
             },
             confirmButton = { TextButton({ selected = null; onDeleteSticker(file) }) { Text("Apagar figurinha", color = Gw.Danger) } },
-            dismissButton = { TextButton({ selected = null }) { Text("Fechar") } },
+            dismissButton = {
+                Row {
+                    if (soundFile != null) {
+                        TextButton({
+                            player[0]?.release()
+                            player[0] = try {
+                                android.media.MediaPlayer().apply { setDataSource(soundFile.path); prepare(); start() }
+                            } catch (e: Exception) { null }
+                        }) { Text("Ouvir som ♪") }
+                    }
+                    TextButton({ selected = null }) { Text("Fechar") }
+                }
+            },
             containerColor = Gw.Surface,
         )
     }

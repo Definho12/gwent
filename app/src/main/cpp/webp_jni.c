@@ -81,3 +81,22 @@ JNIEXPORT void JNICALL FN(decoderReset)(JNIEnv* env, jclass cls, jlong handle) {
 JNIEXPORT void JNICALL FN(decoderFree)(JNIEnv* env, jclass cls, jlong handle) {
   gw_decoder_free((GwDecoder*)(intptr_t)handle);
 }
+
+// ---- Som (Opus) ----
+#include "opus_core.h"
+
+JNIEXPORT jbyteArray JNICALL Java_com_guilherme_gwent_engine_NativeOpus_encode(
+    JNIEnv* env, jclass cls, jshortArray pcm, jint bitrate) {
+  jsize n = (*env)->GetArrayLength(env, pcm);
+  jshort* s = (*env)->GetShortArrayElements(env, pcm, NULL);
+  if (s == NULL) return NULL;
+  uint8_t* out = NULL;
+  size_t size = 0;
+  int ok = gw_opus_encode((const int16_t*)s, (int)n, bitrate, &out, &size, NULL);
+  (*env)->ReleaseShortArrayElements(env, pcm, s, JNI_ABORT);
+  if (!ok) return NULL;
+  jbyteArray arr = (*env)->NewByteArray(env, (jsize)size);
+  if (arr != NULL) (*env)->SetByteArrayRegion(env, arr, 0, (jsize)size, (const jbyte*)out);
+  free(out);
+  return arr;
+}

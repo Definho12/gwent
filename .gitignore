@@ -5,3 +5,4 @@ app/src/main/cpp/libwebp/
 app/.cxx/
 *.iml
 .idea/
+app/src/main/cpp/opus/

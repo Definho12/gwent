@@ -12,7 +12,9 @@ import kotlin.math.roundToInt
 class TooBigException : Exception("Ficou pesada demais para o WhatsApp. Tente um trecho mais curto.")
 
 /** Resultado pronto para ir para um pacote. */
-class MadeSticker(val webp: ByteArray, val tray: ByteArray, val animated: Boolean)
+class MadeSticker(val webp: ByteArray, val tray: ByteArray, val animated: Boolean, val sound: ByteArray? = null) {
+    fun withSound(sound: ByteArray?) = MadeSticker(webp, tray, animated, sound)
+}
 
 /** Transforma a mídia + enquadramento + texto em arquivos que o WhatsApp aceita. */
 object Maker {
@@ -80,7 +82,7 @@ object Maker {
     ): MadeSticker {
         val (s, e) = Plan.clampRange(startMs, endMs, source.durationMs, Plan.maxSpan(speed))
         // duração da figurinha (o trecho fica mais curto ou mais longo conforme a velocidade)
-        val duration = minOf(Limits.MAX_DURATION_MS, ((e - s) / speed).toLong().coerceAtLeast(100))
+        val duration = minOf(Limits.MAX_DURATION_MS, Math.round((e - s) / speed.toDouble()).coerceAtLeast(100))
         val storedFps = (source.nativeFps * speed).roundToInt().coerceIn(4, Limits.MAX_FPS)
         val total = Plan.frameCount(duration, storedFps)
         val store = FrameStore(File(cacheDir, "frames.raw"))

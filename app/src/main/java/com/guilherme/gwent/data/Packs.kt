@@ -9,7 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-data class Sticker(val file: String, val emoji: String = DEFAULT_EMOJI) {
+data class Sticker(val file: String, val emoji: String = DEFAULT_EMOJI, val sound: String? = null) {
     /** Miniatura 96×96 guardada junto (vira o ícone do pacote quando é a primeira). */
     val trayFile get() = "t_" + file.substringBeforeLast('.') + ".png"
 
@@ -83,9 +83,12 @@ object Packs {
             ?: suggested(ctx, made.animated)
             ?: create(ctx, made.animated)
         val name = "s" + System.currentTimeMillis().toString(36) + ".webp"
-        val st = Sticker(name)
+        // som (opcional): mesmo nome da figurinha, com .opus
+        val soundName = made.sound?.let { name.substringBeforeLast('.') + ".opus" }
+        val st = Sticker(name, sound = soundName)
         file(ctx, p.id, name).writeBytes(made.webp)
         file(ctx, p.id, st.trayFile).writeBytes(made.tray)
+        if (soundName != null) file(ctx, p.id, soundName).writeBytes(made.sound!!)
         p = p.copy(stickers = p.stickers + st, version = p.version + 1)
         save(ctx, p)
         return p
@@ -97,6 +100,7 @@ object Packs {
         val st = p.stickers.firstOrNull { it.file == fileName } ?: return
         file(ctx, p.id, st.file).delete()
         file(ctx, p.id, st.trayFile).delete()
+        st.sound?.let { file(ctx, p.id, it).delete() }
         save(ctx, p.copy(stickers = p.stickers - st, version = p.version + 1))
     }
 
@@ -118,7 +122,9 @@ object Packs {
         put("id", p.id); put("name", p.name); put("animated", p.animated)
         put("version", p.version); put("created", p.created)
         put("stickers", JSONArray().apply {
-            p.stickers.forEach { put(JSONObject().put("file", it.file).put("emoji", it.emoji)) }
+            p.stickers.forEach { st ->
+                put(JSONObject().put("file", st.file).put("emoji", st.emoji).apply { st.sound?.let { put("sound", it) } })
+            }
         })
     }
 
@@ -132,7 +138,7 @@ object Packs {
             version = o.optInt("version", 1),
             stickers = List(arr.length()) {
                 val j = arr.getJSONObject(it)
-                Sticker(j.getString("file"), j.optString("emoji", Sticker.DEFAULT_EMOJI))
+                Sticker(j.getString("file"), j.optString("emoji", Sticker.DEFAULT_EMOJI), j.optString("sound").ifEmpty { null })
             },
             created = o.optLong("created", 0L),
         )
