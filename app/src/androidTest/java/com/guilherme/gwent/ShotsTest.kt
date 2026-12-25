@@ -64,6 +64,25 @@ class ShotsTest {
         device.takeScreenshot(Report.file(name))
     }
 
+    /** Vídeo que mexe demais: tem que avisar e oferecer trecho menor (que sai fluido). */
+    @Test fun choppyWarning() {
+        val video = publish("noise.mp4", "video/mp4", true)
+        share(video, "video/mp4")
+        need("editor-ruido", waitFor(By.text("Criar figurinha"), 20_000))
+        SystemClock.sleep(1500)
+        waitFor(By.text("Criar figurinha"), 5_000)?.click()
+        need("aviso-travada", waitFor(By.text("Pode ficar travada"), 180_000))
+        shot("13-aviso-travada.png")
+        val redo = waitFor(By.textStartsWith("Refazer com"), 5_000)
+        Report.log("aviso travada: botão '${redo?.text}'")
+        redo?.click()
+        val t0 = SystemClock.elapsedRealtime()
+        // refeita: ou vai para o pacote, ou (se ainda pesada) avisa de novo
+        val end = waitFor(By.textContains("WhatsApp"), 180_000)
+        Report.log("refeita em ${SystemClock.elapsedRealtime() - t0} ms; pacote aberto=${end != null}")
+        shot("14-depois-de-refazer.png")
+    }
+
     @Test fun soundFlow() {
         val video = publish("clip_audio.mp4", "video/mp4", true)
         share(video, "video/mp4")
