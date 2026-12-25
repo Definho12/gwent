@@ -18,4 +18,11 @@ object NativeWebp {
     @JvmStatic external fun decoderNext(handle: Long, out: IntArray): Int
     @JvmStatic external fun decoderReset(handle: Long)
     @JvmStatic external fun decoderFree(handle: Long)
+
+    /** Quadro de vídeo YUV 4:2:0 → ARGB reduzido e girado (buffers diretos do Image). */
+    @JvmStatic external fun yuvToArgb(
+        y: java.nio.ByteBuffer, u: java.nio.ByteBuffer, v: java.nio.ByteBuffer,
+        yRow: Int, uvRow: Int, uvPix: Int, cropL: Int, cropT: Int, cropW: Int, cropH: Int,
+        rotation: Int, outW: Int, outH: Int, out: IntArray, bt709: Boolean, fullRange: Boolean,
+    ): Boolean
 }

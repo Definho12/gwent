@@ -100,3 +100,22 @@ JNIEXPORT jbyteArray JNICALL Java_com_guilherme_gwent_engine_NativeOpus_encode(
   free(out);
   return arr;
 }
+
+// ---- Vídeo: YUV → ARGB ----
+#include "yuv_core.h"
+
+JNIEXPORT jboolean JNICALL Java_com_guilherme_gwent_engine_NativeWebp_yuvToArgb(
+    JNIEnv* env, jclass cls, jobject y, jobject u, jobject v, jint y_row, jint uv_row,
+    jint uv_pix, jint cl, jint ct, jint cw, jint ch, jint rotation, jint ow, jint oh,
+    jintArray out, jboolean bt709, jboolean full) {
+  const uint8_t* py = (const uint8_t*)(*env)->GetDirectBufferAddress(env, y);
+  const uint8_t* pu = (const uint8_t*)(*env)->GetDirectBufferAddress(env, u);
+  const uint8_t* pv = (const uint8_t*)(*env)->GetDirectBufferAddress(env, v);
+  if (py == NULL || pu == NULL || pv == NULL) return JNI_FALSE;
+  jint* po = (*env)->GetIntArrayElements(env, out, NULL);
+  if (po == NULL) return JNI_FALSE;
+  gw_yuv_to_argb(py, pu, pv, y_row, uv_row, uv_pix, cl, ct, cw, ch, rotation, ow, oh,
+                 (uint32_t*)po, bt709, full);
+  (*env)->ReleaseIntArrayElements(env, out, po, 0);
+  return JNI_TRUE;
+}

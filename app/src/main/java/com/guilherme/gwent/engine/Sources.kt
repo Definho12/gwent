@@ -4,7 +4,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
+import kotlin.coroutines.cancellation.CancellationException
 import android.net.Uri
 import com.bumptech.glide.gifdecoder.GifDecoder
 import com.bumptech.glide.gifdecoder.StandardGifDecoder
@@ -275,8 +280,9 @@ class WebpSource private constructor(private val handle: Long) : SequentialSourc
 }
 
 /** Vídeo (MP4, WebM, MOV, 3GP...). O som é ignorado. */
-class VideoSource(context: Context, uri: Uri) : MediaSource {
+class VideoSource(private val context: Context, private val uri: Uri) : MediaSource {
     private val mmr = MediaMetadataRetriever()
+    private var rotation = 0
     override val width: Int
     override val height: Int
     override val durationMs: Long
@@ -299,6 +305,7 @@ class VideoSource(context: Context, uri: Uri) : MediaSource {
         val w = meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
         val h = meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
         val rot = meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+        rotation = rot
         if (rot == 90 || rot == 270) { width = h; height = w } else { width = w; height = h }
         durationMs = max(100L, meta(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L)
         frameCount = meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toIntOrNull() ?: 0
@@ -341,6 +348,21 @@ class VideoSource(context: Context, uri: Uri) : MediaSource {
 
     override fun forEachFrame(startMs: Long, endMs: Long, fps: Double, block: (Bitmap, Int) -> Unit) {
         val count = Plan.frameCount(endMs - startMs, fps)
+        // 1º caminho: decodifica o vídeo em sequência, como um player (rápido e exato,
+        // inclusive em gravações grandes como 1440p a 60 fps do ShadowPlay)
+        var done = 0 // quadros já entregues (para nunca repetir se precisar trocar de caminho)
+        try {
+            sequential(startMs, endMs, fps, count) { b, i -> block(b, i); done = i + 1 }
+            if (done == count) return
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: InterruptedException) {
+            throw e
+        } catch (e: Exception) { /* tenta os outros jeitos */ }
+        if (done > 0) { // parou no meio: completa com o jeito lento
+            for (k in done until count) block(frameAt(startMs + Plan.frameTime(k, fps), 1024), k)
+            return
+        }
         val bigFrame = width.toLong() * height > 2_400_000L
         if (frameCount > 0 && !bigFrame) {
             val ok = try {
@@ -353,6 +375,111 @@ class VideoSource(context: Context, uri: Uri) : MediaSource {
             val t = startMs + Plan.frameTime(k, fps)
             block(frameAt(t, 1024), k)
         }
+    }
+
+    /**
+     * Decodifica com MediaExtractor + MediaCodec, do quadro-chave anterior ao início até o fim do
+     * trecho, e entrega para cada momento da figurinha o quadro que estaria na tela naquela hora.
+     * Devolve quantos quadros entregou.
+     */
+    private fun sequential(startMs: Long, endMs: Long, fps: Double, count: Int, block: (Bitmap, Int) -> Unit): Int {
+        val ex = MediaExtractor()
+        ex.setDataSource(context, uri, null)
+        var track = -1
+        for (i in 0 until ex.trackCount) {
+            if (ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true) { track = i; break }
+        }
+        if (track < 0) { ex.release(); return 0 }
+        ex.selectTrack(track)
+        val format = ex.getTrackFormat(track)
+        val rot = if (format.containsKey(MediaFormat.KEY_ROTATION)) format.getInteger(MediaFormat.KEY_ROTATION) else rotation
+        format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+        val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
+        codec.configure(format, null, null, 0)
+        codec.start()
+
+        // tamanho de trabalho: no máximo 1280 px no lado maior (sobra para zoom na figurinha)
+        val f = minOf(1f, 1280f / max(width, height))
+        val outW = max(2, (width * f).roundToInt())
+        val outH = max(2, (height * f).roundToInt())
+        val pixels = IntArray(outW * outH)
+        val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        var haveFrame = false
+
+        val startUs = startMs * 1000
+        val endUs = endMs * 1000
+        val intervalUs = (1_000_000.0 / nativeFps.coerceIn(1f, 240f)).toLong()
+        fun targetUs(k: Int) = startUs + Plan.frameTime(k, fps) * 1000L
+        ex.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+
+        var k = 0
+        var bt709 = false // sem informação: BT.601, como a maioria dos players
+        var full = false
+        val info = MediaCodec.BufferInfo()
+        var inputDone = false
+        var idle = 0
+        try {
+            while (k < count) {
+                if (!inputDone) {
+                    val inIdx = codec.dequeueInputBuffer(5_000)
+                    if (inIdx >= 0) {
+                        val n = ex.readSampleData(codec.getInputBuffer(inIdx)!!, 0)
+                        if (n < 0 || ex.sampleTime > endUs + 500_000) {
+                            codec.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            codec.queueInputBuffer(inIdx, 0, n, ex.sampleTime, 0)
+                            ex.advance()
+                        }
+                    }
+                }
+                val outIdx = codec.dequeueOutputBuffer(info, 5_000)
+                if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    val of = codec.outputFormat
+                    if (of.containsKey(MediaFormat.KEY_COLOR_STANDARD)) bt709 = of.getInteger(MediaFormat.KEY_COLOR_STANDARD) == MediaFormat.COLOR_STANDARD_BT709
+                    if (of.containsKey(MediaFormat.KEY_COLOR_RANGE)) full = of.getInteger(MediaFormat.KEY_COLOR_RANGE) == MediaFormat.COLOR_RANGE_FULL
+                    continue
+                }
+                if (outIdx < 0) {
+                    if (++idle > 2_000) throw IllegalStateException("decodificador parado") // ~10 s sem nada
+                    continue
+                }
+                idle = 0
+                val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                val p = info.presentationTimeUs
+                if (info.size > 0 || !eos) {
+                    // momentos antes deste quadro mostram o quadro anterior
+                    while (k < count && targetUs(k) < p && haveFrame) { block(bmp, k); k++ }
+                    // este quadro aparece em algum momento da figurinha? então converte
+                    if (k < count && (targetUs(k) < p + intervalUs * 3 / 2 || !haveFrame && p >= startUs)) {
+                        val img = codec.getOutputImage(outIdx)
+                        if (img != null) {
+                            val pl = img.planes
+                            val crop = img.cropRect
+                            val ok = NativeWebp.yuvToArgb(
+                                pl[0].buffer, pl[1].buffer, pl[2].buffer,
+                                pl[0].rowStride, pl[1].rowStride, pl[1].pixelStride,
+                                crop.left, crop.top, crop.width(), crop.height(),
+                                ((rot % 360) + 360) % 360, outW, outH, pixels, bt709, full,
+                            )
+                            img.close()
+                            if (!ok) throw IllegalStateException("conversão de cor falhou")
+                            bmp.setPixels(pixels, 0, outW, 0, 0, outW, outH)
+                            haveFrame = true
+                        }
+                    }
+                }
+                codec.releaseOutputBuffer(outIdx, false)
+                if (eos) break
+            }
+            // vídeo acabou antes do previsto: repete o último quadro
+            while (k < count && haveFrame) { block(bmp, k); k++ }
+        } finally {
+            try { codec.stop() } catch (_: Exception) {}
+            codec.release()
+            ex.release()
+        }
+        return k
     }
 
     /** Lê quadros seguidos em lotes (bem mais rápido que procurar um por um). */

@@ -21,7 +21,7 @@ set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
 set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/opus opus-build EXCLUDE_FROM_ALL)
 
-add_library(gwentwebp SHARED webp_jni.c webp_core.c opus_core.c ${WEBP_SOURCES})
+add_library(gwentwebp SHARED webp_jni.c webp_core.c opus_core.c yuv_core.c ${WEBP_SOURCES})
 target_include_directories(gwentwebp PRIVATE ${WEBP_DIR} ${WEBP_DIR}/src)
 target_compile_options(gwentwebp PRIVATE -O2 -fvisibility=hidden -Wno-unused-parameter)
 target_compile_definitions(gwentwebp PRIVATE WEBP_USE_THREAD)

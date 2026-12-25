@@ -114,6 +114,27 @@ class EngineTest {
         assertTrue("clip.mp4 travado: ${frames / 4.0} fps", frames / 4.0 >= 20)
     }
 
+    /** Gravação grande (2560×1440 a 60 fps, como a do ShadowPlay): rápida e sem quadros repetidos. */
+    @Test fun bigVideo60fps() {
+        val src = Sources.open(ctx, asset("big60.mp4"))
+        Report.log("big60: ${src.width}x${src.height}, ${src.durationMs} ms, ${src.nativeFps} fps")
+        val hashes = ArrayList<Int>()
+        val t0 = SystemClock.elapsedRealtime()
+        src.forEachFrame(0, 2_000, 30.0) { b, _ ->
+            val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
+            hashes += px.contentHashCode()
+            if (hashes.size == 30) Report.saveSticker("big60-quadro.png", java.io.ByteArrayOutputStream().also {
+                b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray())
+        }
+        val ms = SystemClock.elapsedRealtime() - t0
+        val repeats = hashes.zipWithNext().count { (a, b) -> a == b }
+        Report.log("big60: ${hashes.size} quadros em $ms ms, repetidos=$repeats")
+        src.close()
+        assertEquals(60, hashes.size)
+        assertEquals("quadros repetidos (figurinha travada)", 0, repeats)
+        animate("big60.mp4", 0, 2_000)
+    }
+
     @Test fun rotatedVideo() {
         val src = Sources.open(ctx, asset("rotated.mp4"))
         Report.log("rotated.mp4: ${src.width}x${src.height}")
