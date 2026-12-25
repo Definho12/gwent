@@ -76,6 +76,19 @@ object Plan {
         }
     }
 
+    /** Abaixo disso a animação já parece travada. */
+    const val SMOOTH_FPS = 12
+
+    /**
+     * Se a figurinha precisou cair para [fps] para caber, sugere um trecho mais curto (ms, já na
+     * velocidade da figurinha) que deve caber com ~15 fps. Null se não precisar.
+     */
+    fun shorterFor(fps: Int, durationMs: Long): Long? {
+        if (fps >= SMOOTH_FPS || durationMs <= 1_500) return null
+        val ms = (durationMs * fps / 15.0 / 500).toLong() * 500
+        return ms.coerceAtLeast(1_000).takeIf { it < durationMs }
+    }
+
     /** Duração inicial sugerida para um trecho (curto fica mais nítido). */
     fun defaultEnd(durationMs: Long): Long = minOf(durationMs, 5_000L)
 

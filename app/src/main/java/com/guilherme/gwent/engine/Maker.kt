@@ -12,8 +12,12 @@ import kotlin.math.roundToInt
 class TooBigException : Exception("Ficou pesada demais para o WhatsApp. Tente um trecho mais curto.")
 
 /** Resultado pronto para ir para um pacote. */
-class MadeSticker(val webp: ByteArray, val tray: ByteArray, val animated: Boolean, val sound: ByteArray? = null) {
-    fun withSound(sound: ByteArray?) = MadeSticker(webp, tray, animated, sound)
+class MadeSticker(
+    val webp: ByteArray, val tray: ByteArray, val animated: Boolean, val sound: ByteArray? = null,
+    /** Quadros por segundo e duração (ms) da animação que coube no limite. */
+    val fps: Int = 0, val durationMs: Long = 0,
+) {
+    fun withSound(sound: ByteArray?) = MadeSticker(webp, tray, animated, sound, fps, durationMs)
 }
 
 /** Transforma a mídia + enquadramento + texto em arquivos que o WhatsApp aceita. */
@@ -115,7 +119,7 @@ object Maker {
                 tried++
                 if (bytes.size <= Limits.ANIMATED_TARGET_BYTES) {
                     progress(1f)
-                    return MadeSticker(bytes, trayBytes!!, animated = true)
+                    return MadeSticker(bytes, trayBytes!!, animated = true, fps = a.fps, durationMs = duration)
                 }
                 i += Plan.skip(bytes.size.toLong(), Limits.ANIMATED_TARGET_BYTES.toLong())
                 if (i >= attempts.size && attempts.last() != a) i = attempts.size - 1

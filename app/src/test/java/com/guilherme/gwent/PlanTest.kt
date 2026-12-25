@@ -44,6 +44,13 @@ class PlanTest {
         assertEquals(20, Plan.frameCount(4_000, 5.0))
     }
 
+    @Test fun suggestsShorterWhenChoppy() {
+        assertEquals(null, Plan.shorterFor(20, 5_000))
+        assertEquals(2_500L, Plan.shorterFor(8, 5_000))
+        assertEquals(4_000L, Plan.shorterFor(6, 10_000))
+        assertEquals(null, Plan.shorterFor(6, 1_200))
+    }
+
     @Test fun padding() {
         assertEquals(listOf(0, 0, 0), Plan.padded(1))
         assertEquals(listOf(0, 1, 0), Plan.padded(2))

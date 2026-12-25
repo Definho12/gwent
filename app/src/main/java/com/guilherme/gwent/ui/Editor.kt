@@ -78,6 +78,7 @@ import com.guilherme.gwent.engine.Caption
 import com.guilherme.gwent.engine.CaptionPos
 import com.guilherme.gwent.engine.Framing
 import com.guilherme.gwent.engine.Limits
+import com.guilherme.gwent.engine.MadeSticker
 import com.guilherme.gwent.engine.Maker
 import com.guilherme.gwent.engine.MediaSource
 import com.guilherme.gwent.engine.Plan
@@ -227,6 +228,20 @@ fun EditorScreen(
     val packs by Packs.all.collectAsState()
     val caption = Caption(captionText, captionPos, CaptionColors[captionColor].toArgb())
 
+    // figurinha pronta mas travada: oferece refazer com trecho menor antes de salvar
+    var choppy by remember { mutableStateOf<Pair<MadeSticker, Long>?>(null) }
+
+    fun save(made: MadeSticker) {
+        scope.launch {
+            val pack = withContext(Dispatchers.IO) { Packs.add(ctx, made, chosenPack) }
+            WhatsApp.notifyChanged(ctx)
+            busy = null
+            if (index < uris.size - 1) Toast.makeText(ctx, "Salva em ${pack.name}", Toast.LENGTH_SHORT).show()
+            chosenPack = pack.id
+            next(pack.id)
+        }
+    }
+
     fun create() {
         val s = source ?: return
         loadJob?.cancel() // libera a leitura da mídia para a criação
@@ -249,12 +264,11 @@ fun EditorScreen(
                         Maker.makeStatic(bmp, s.width, s.height, framing, caption)
                     }
                 }
-                val pack = withContext(Dispatchers.IO) { Packs.add(ctx, made, chosenPack) }
-                WhatsApp.notifyChanged(ctx)
-                busy = null
-                if (index < uris.size - 1) Toast.makeText(ctx, "Salva em ${pack.name}", Toast.LENGTH_SHORT).show()
-                chosenPack = pack.id
-                next(pack.id)
+                val shorter = if (made.animated) Plan.shorterFor(made.fps, made.durationMs) else null
+                if (shorter != null) {
+                    busy = null
+                    choppy = made to shorter
+                } else save(made)
             } catch (e: InterruptedException) {
                 busy = null; reloadKey++
             } catch (e: TooBigException) {
@@ -562,6 +576,29 @@ fun EditorScreen(
             confirmButton = {
                 if (progress >= 0f && asAnimation) TextButton({ cancelled = true }) { Text("Cancelar") }
             },
+            containerColor = Gw.Surface,
+        )
+    }
+    choppy?.let { (made, shorterOut) ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Pode ficar travada") },
+            text = {
+                Text(
+                    "Esse vídeo mexe muito. Para caber no limite do WhatsApp (500 KB), a figurinha de " +
+                        "${secs(made.durationMs)} ficou com só ${made.fps} quadros por segundo.\n\n" +
+                        "Com um trecho de ${secs(shorterOut)} ela fica fluida."
+                )
+            },
+            confirmButton = {
+                TextButton({
+                    choppy = null
+                    // encurta o trecho (no tempo do vídeo) e cria de novo
+                    end = (start + (shorterOut * speed).toLong()).coerceAtMost(end)
+                    create()
+                }) { Text("Refazer com ${secs(shorterOut)}") }
+            },
+            dismissButton = { TextButton({ choppy = null; busy = "Salvando…"; save(made) }) { Text("Salvar assim") } },
             containerColor = Gw.Surface,
         )
     }
