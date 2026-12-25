@@ -22,11 +22,31 @@ class MadeSticker(
     val fluid: Boolean = false,
     /** Formato "Mais fluida (teste)": 384×384 e até 590 KB (fica num pacote separado). */
     val lite: Boolean = false,
+    /** Laboratório: qual versão é ("" = normal); cada uma vai para o seu próprio pacote. */
+    val tag: String = "",
+    val label: String = "",
 ) {
-    fun withSound(sound: ByteArray?) = MadeSticker(webp, tray, animated, sound, fps, durationMs, fluid, lite)
+    fun withSound(sound: ByteArray?) = MadeSticker(webp, tray, animated, sound, fps, durationMs, fluid, lite, tag, label)
 }
 
 /** Transforma a mídia + enquadramento + texto em arquivos que o WhatsApp aceita. */
+/**
+ * Formato da animação: lado do arquivo, limite de tamanho e se todo quadro é inteiro.
+ * O Laboratório ignora as regras do WhatsApp para descobrir até onde ele aceita e toca.
+ */
+data class Format(val side: Int, val bytes: Int, val allKey: Boolean, val tag: String = "", val label: String = "") {
+    companion object {
+        val NORMAL = Format(Limits.SIZE, Limits.ANIMATED_TARGET_BYTES, false)
+        val LITE = Format(Limits.LITE_SIZE, Limits.LITE_TARGET_BYTES, true, "lite")
+        val LAB = listOf(
+            Format(384, 750 * 1024, true, "lab1", "384 px · 750 KB"),
+            Format(384, 1024 * 1024, true, "lab2", "384 px · 1 MB"),
+            Format(512, 1536 * 1024, true, "lab3", "512 px · 1,5 MB"),
+            Format(512, 2560 * 1024, true, "lab4", "512 px · 2,5 MB"),
+        )
+    }
+}
+
 object Maker {
 
     /** Figurinha parada: WebP 512×512 com até 100 KB. */
@@ -90,15 +110,16 @@ object Maker {
         cancelled: () -> Boolean = { false },
         speed: Float = 1f,
         lite: Boolean = false,
+        format: Format = if (lite) Format.LITE else Format.NORMAL,
     ): MadeSticker {
         // 1ª tentativa: tamanho e nitidez normais
         val normal = try {
-            runAnimated(source, startMs, endMs, framing, caption, cacheDir, { progress(it * 0.6f) }, cancelled, speed, fluid = false, lite = lite)
+            runAnimated(source, startMs, endMs, framing, caption, cacheDir, { progress(it * 0.6f) }, cancelled, speed, fluid = false, format = format)
         } catch (e: TooBigException) { null }
         if (normal != null && normal.fps >= Plan.SMOOTH_FPS) { progress(1f); return normal }
         // Ficaria travada: "modo fluido" — figurinha um pouco menor e mais suave, quadros mesclados
         val fluid = try {
-            runAnimated(source, startMs, endMs, framing, caption, cacheDir, { progress(0.6f + it * 0.4f) }, cancelled, speed, fluid = true, lite = lite)
+            runAnimated(source, startMs, endMs, framing, caption, cacheDir, { progress(0.6f + it * 0.4f) }, cancelled, speed, fluid = true, format = format)
         } catch (e: TooBigException) { null }
         progress(1f)
         return when {
@@ -116,10 +137,11 @@ object Maker {
     private fun runAnimated(
         source: MediaSource, startMs: Long, endMs: Long, framing0: Framing, caption: Caption?,
         cacheDir: File, progress: (Float) -> Unit, cancelled: () -> Boolean, speed: Float, fluid: Boolean,
-        lite: Boolean = false,
+        format: Format = Format.NORMAL,
     ): MadeSticker {
-        val out = if (lite) Limits.LITE_SIZE else Limits.SIZE      // lado do arquivo final
-        val target = if (lite) Limits.LITE_TARGET_BYTES else Limits.ANIMATED_TARGET_BYTES
+        val out = format.side            // lado do arquivo final
+        val target = format.bytes
+        val lite = format != Format.NORMAL
         val (s, e) = Plan.clampRange(startMs, endMs, source.durationMs, Plan.maxSpan(speed))
         // duração da figurinha (o trecho fica mais curto ou mais longo conforme a velocidade)
         val duration = minOf(Limits.MAX_DURATION_MS, Math.round((e - s) / speed.toDouble()).coerceAtLeast(100))
@@ -168,14 +190,14 @@ object Maker {
             var tried = 0
             while (i < attempts.size) {
                 val a = attempts[i]
-                val bytes = encode(store, storedFps, duration, a, cancelled, blend = fluid || a.fps <= 15, size = out, allKey = lite) { f ->
+                val bytes = encode(store, storedFps, duration, a, cancelled, blend = fluid || a.fps <= 15, size = out, allKey = format.allKey) { f ->
                     val base = 0.45f + 0.55f * (tried / 3f).coerceAtMost(0.85f)
                     progress((base + f * 0.15f).coerceAtMost(0.98f))
                 }
                 tried++
                 if (bytes.size <= target) {
                     progress(1f)
-                    return MadeSticker(bytes, trayBytes!!, animated = true, fps = a.fps, durationMs = duration, fluid = fluid, lite = lite)
+                    return MadeSticker(bytes, trayBytes!!, animated = true, fps = a.fps, durationMs = duration, fluid = fluid, lite = format.tag == "lite", tag = if (format.tag == "lite") "" else format.tag, label = format.label)
                 }
                 i += Plan.skip(bytes.size.toLong(), target.toLong())
                 if (i >= attempts.size && attempts.last() != a) i = attempts.size - 1

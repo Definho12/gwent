@@ -27,6 +27,8 @@ data class Pack(
     val created: Long,
     /** Pacote do formato "Mais fluida (teste)" (384 px, até 590 KB): fica separado dos outros. */
     val lite: Boolean = false,
+    /** Pacote do Laboratório (uma versão por pacote), "" nos outros. */
+    val tag: String = "",
 ) {
     val full get() = stickers.size >= Limits.MAX_STICKERS
     val trayFile get() = stickers.firstOrNull()?.trayFile
@@ -66,24 +68,24 @@ object Packs {
     }
 
     @Synchronized
-    fun create(ctx: Context, animated: Boolean, name: String? = null, lite: Boolean = false): Pack {
+    fun create(ctx: Context, animated: Boolean, name: String? = null, lite: Boolean = false, tag: String = ""): Pack {
         val existing = load(ctx).count { it.animated == animated && it.lite == lite }
         val base = if (lite) "Fluidas (teste)" else if (animated) "Animadas" else "Figurinhas"
         val id = "p" + System.currentTimeMillis().toString(36) + (if (animated) "a" else "s")
-        val p = Pack(id, name?.takeIf { it.isNotBlank() } ?: "$base ${existing + 1}", animated, 1, emptyList(), System.currentTimeMillis(), lite = lite && animated)
+        val p = Pack(id, name?.takeIf { it.isNotBlank() } ?: "$base ${existing + 1}", animated, 1, emptyList(), System.currentTimeMillis(), lite = lite && animated, tag = tag)
         save(ctx, p)
         return p
     }
 
     /** Pacote onde a próxima figurinha entra: o último do mesmo tipo que ainda tem espaço. */
-    fun suggested(ctx: Context, animated: Boolean, lite: Boolean = false): Pack? =
-        load(ctx).lastOrNull { it.animated == animated && it.lite == lite && !it.full }
+    fun suggested(ctx: Context, animated: Boolean, lite: Boolean = false, tag: String = ""): Pack? =
+        load(ctx).lastOrNull { it.animated == animated && it.lite == lite && it.tag == tag && !it.full }
 
     @Synchronized
     fun add(ctx: Context, made: MadeSticker, packId: String?): Pack {
-        var p = packId?.let { get(ctx, it) }?.takeIf { it.animated == made.animated && it.lite == made.lite && !it.full }
-            ?: suggested(ctx, made.animated, made.lite)
-            ?: create(ctx, made.animated, lite = made.lite)
+        var p = packId?.let { get(ctx, it) }?.takeIf { it.animated == made.animated && it.lite == made.lite && it.tag == made.tag && !it.full }
+            ?: suggested(ctx, made.animated, made.lite, made.tag)
+            ?: create(ctx, made.animated, name = if (made.tag.isNotEmpty()) "Lab ${made.label}" else null, lite = made.lite, tag = made.tag)
         val name = "s" + System.currentTimeMillis().toString(36) + ".webp"
         // som (opcional): mesmo nome da figurinha, com .opus
         val soundName = made.sound?.let { name.substringBeforeLast('.') + ".opus" }
@@ -121,7 +123,7 @@ object Packs {
     }
 
     private fun toJson(p: Pack) = JSONObject().apply {
-        put("id", p.id); put("name", p.name); put("animated", p.animated); put("lite", p.lite)
+        put("id", p.id); put("name", p.name); put("animated", p.animated); put("lite", p.lite); put("tag", p.tag)
         put("version", p.version); put("created", p.created)
         put("stickers", JSONArray().apply {
             p.stickers.forEach { st ->
@@ -144,6 +146,7 @@ object Packs {
             },
             created = o.optLong("created", 0L),
             lite = o.optBoolean("lite", false),
+            tag = o.optString("tag", ""),
         )
     }
 }

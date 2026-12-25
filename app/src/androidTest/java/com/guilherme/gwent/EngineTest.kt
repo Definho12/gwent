@@ -175,6 +175,22 @@ class EngineTest {
         assertTrue("grande demais: ${made.webp.size}", made.webp.size <= com.guilherme.gwent.engine.Limits.LITE_TARGET_BYTES)
     }
 
+    /** Laboratório: as versões sem regras saem do tamanho pedido e cabem no limite de cada uma. */
+    @Test fun labFormats() {
+        for (f in com.guilherme.gwent.engine.Format.LAB) {
+            val src = Sources.open(ctx, asset("noise.mp4"))
+            val t0 = SystemClock.elapsedRealtime()
+            val made = Maker.makeAnimated(src, 0, src.durationMs, Framing.fill(src.width, src.height), null, ctx.cacheDir, {}, format = f)
+            src.close()
+            val b = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(made.webp, 0, made.webp.size, b)
+            Report.log("lab ${f.label}: ${b.outWidth}px, ${made.fps} fps, ${made.webp.size / 1024} KB, fluid=${made.fluid}, em ${SystemClock.elapsedRealtime() - t0} ms")
+            assertEquals(f.side, b.outWidth)
+            assertEquals(f.tag, made.tag)
+            assertTrue(made.webp.size <= f.bytes)
+        }
+    }
+
     @Test fun rotatedVideo() {
         val src = Sources.open(ctx, asset("rotated.mp4"))
         Report.log("rotated.mp4: ${src.width}x${src.height}")

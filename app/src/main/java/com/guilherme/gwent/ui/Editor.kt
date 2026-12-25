@@ -76,6 +76,7 @@ import com.guilherme.gwent.engine.BgRemover
 import com.guilherme.gwent.engine.VideoSource
 import com.guilherme.gwent.engine.Caption
 import com.guilherme.gwent.engine.CaptionPos
+import com.guilherme.gwent.engine.Format
 import com.guilherme.gwent.engine.Framing
 import com.guilherme.gwent.engine.Limits
 import com.guilherme.gwent.engine.MadeSticker
@@ -129,7 +130,10 @@ fun EditorScreen(
     var withSound by remember { mutableStateOf(true) }
     // formato "Mais fluida (teste)" (384 px, até 590 KB, como o site luizflb.com.br) — lembrado
     val prefs = remember { ctx.getSharedPreferences("gwent", android.content.Context.MODE_PRIVATE) }
-    var lite by remember { mutableStateOf(prefs.getBoolean("lite", false)) }
+    // 0 = Normal, 1 = Mais fluida (teste), 2 = Laboratório (sem regras, várias versões)
+    var fmt by remember { mutableStateOf(prefs.getInt("format", if (prefs.getBoolean("lite", false)) 1 else 0)) }
+    val lite = fmt == 1
+    val lab = fmt == 2
     var preview by remember { mutableStateOf<Bitmap?>(null) }
     var cutout by remember { mutableStateOf<Bitmap?>(null) }
     var framing by remember { mutableStateOf(Framing(1f)) }
@@ -253,6 +257,7 @@ fun EditorScreen(
         busy = "Criando figurinha…"
         scope.launch {
             try {
+                if (asAnimation && lab) { createLab(s); return@launch }
                 val made = withContext(worker) {
                     if (asAnimation) {
                         val made = Maker.makeAnimated(s, start, end, framing, caption, ctx.cacheDir,
@@ -285,6 +290,39 @@ fun EditorScreen(
                 busy = null; errorMsg = "Algo deu errado: ${e.message ?: e.javaClass.simpleName}"; reloadKey++
             }
         }
+    }
+
+    /**
+     * Laboratório: faz a mesma figurinha em várias versões que ignoram as regras do WhatsApp
+     * (maiores, mais pesadas, todos os quadros inteiros), cada uma no seu pacote, para ver quais ele aceita.
+     */
+    suspend fun createLab(s: MediaSource) {
+        val n = Format.LAB.size
+        var last: String? = null
+        val sound = if (hasAudio && withSound && uri != null) withContext(worker) {
+            val (cs, ce) = Plan.clampRange(start, end, s.durationMs, Plan.maxSpan(speed))
+            Audio.makeSound(ctx, uri, cs, ce, speed)
+        } else null
+        val done = mutableListOf<String>()
+        for ((i, f) in Format.LAB.withIndex()) {
+            busy = "Laboratório ${i + 1} de $n: ${f.label}"
+            try {
+                val made = withContext(worker) {
+                    Maker.makeAnimated(s, start, end, framing, caption, ctx.cacheDir,
+                        progress = { progress = (i + it) / n }, cancelled = { cancelled }, speed = speed, format = f)
+                }.withSound(sound)
+                val pack = withContext(Dispatchers.IO) { Packs.add(ctx, made, null) }
+                last = pack.id
+                done += "${f.label}: ${made.fps} fps, ${made.webp.size / 1024} KB"
+            } catch (e: TooBigException) {
+                done += "${f.label}: não coube"
+            }
+        }
+        WhatsApp.notifyChanged(ctx)
+        busy = null
+        android.util.Log.i("GwentLab", done.joinToString(" | "))
+        Toast.makeText(ctx, done.joinToString("\n"), Toast.LENGTH_LONG).show()
+        next(last)
     }
 
     fun removeBackground() {
@@ -453,15 +491,24 @@ fun EditorScreen(
                         Spacer(Modifier.height(12.dp))
                         Text("Formato", style = MaterialTheme.typography.bodySmall, color = Gw.Text)
                         Spacer(Modifier.height(6.dp))
-                        SegmentRow(listOf("Normal", "Mais fluida (teste)"), if (lite) 1 else 0, Modifier.fillMaxWidth()) {
-                            lite = it == 1
-                            prefs.edit().putBoolean("lite", lite).apply()
+                        SegmentRow(listOf("Normal", "Fluida", "Laboratório"), fmt, Modifier.fillMaxWidth()) {
+                            fmt = it
+                            prefs.edit().putInt("format", it).apply()
                         }
                         if (lite) {
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 "Como o outro app: 384 px e até 590 KB, acima do limite oficial do WhatsApp — por isso " +
                                     "vai para um pacote separado. Se o WhatsApp recusar esse pacote, volte para Normal.",
+                                style = MaterialTheme.typography.bodySmall, color = Gw.Muted,
+                            )
+                        }
+                        if (lab) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "Sem regras: cria ${Format.LAB.size} versões da mesma figurinha (" +
+                                    Format.LAB.joinToString(", ") { it.label } + "), até 30 quadros por segundo, " +
+                                    "cada uma num pacote \"Lab\" próprio. Adicione cada pacote ao WhatsApp e veja quais ele aceita e toca liso.",
                                 style = MaterialTheme.typography.bodySmall, color = Gw.Muted,
                             )
                         }
@@ -511,10 +558,11 @@ fun EditorScreen(
                     }
                 }
 
-                // Pacote de destino
+                // Pacote de destino (no Laboratório, cada versão vai para o seu pacote)
+                if (!(asAnimation && lab)) {
                 Spacer(Modifier.height(16.dp))
                 val wantLite = asAnimation && lite
-                val options = packs.filter { it.animated == asAnimation && it.lite == wantLite && !it.full }
+                val options = packs.filter { it.animated == asAnimation && it.lite == wantLite && it.tag.isEmpty() && !it.full }
                 val current = options.firstOrNull { it.id == chosenPack } ?: options.lastOrNull()
                 var open by remember { mutableStateOf(false) }
                 Box {
@@ -553,6 +601,7 @@ fun EditorScreen(
                         style = MaterialTheme.typography.bodySmall, color = Gw.Muted,
                     )
                 }
+                }
                 Spacer(Modifier.height(16.dp))
             }
         }
@@ -568,7 +617,7 @@ fun EditorScreen(
                     if (index < uris.size - 1) "Criar e ir para a próxima" else "Criar figurinha",
                     Modifier.fillMaxWidth(), enabled = ready,
                 ) {
-                    val opts = packs.filter { it.animated == asAnimation && it.lite == (asAnimation && lite) && !it.full }
+                    val opts = packs.filter { it.animated == asAnimation && it.lite == (asAnimation && lite) && it.tag.isEmpty() && !it.full }
                     if (chosenPack == null || opts.none { it.id == chosenPack }) chosenPack = opts.lastOrNull()?.id
                     create()
                 }
