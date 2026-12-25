@@ -6,7 +6,7 @@ object NativeWebp {
         System.loadLibrary("gwentwebp")
     }
 
-    @JvmStatic external fun encoderNew(width: Int, height: Int): Long
+    @JvmStatic external fun encoderNew(width: Int, height: Int, kmin: Int, kmax: Int): Long
     @JvmStatic external fun encoderAdd(handle: Long, argb: IntArray, timestampMs: Int, quality: Float, method: Int): Boolean
     @JvmStatic external fun encoderFinish(handle: Long, endTimestampMs: Int): ByteArray?
     @JvmStatic external fun encoderFree(handle: Long)

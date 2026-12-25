@@ -14,15 +14,17 @@ struct GwEncoder {
   int width, height;
 };
 
-GwEncoder* gw_encoder_new(int width, int height) {
+GwEncoder* gw_encoder_new(int width, int height, int kmin, int kmax) {
   WebPAnimEncoderOptions opts;
   if (!WebPAnimEncoderOptionsInit(&opts)) return NULL;
   opts.anim_params.loop_count = 0;          // repete para sempre
   opts.anim_params.bgcolor = 0x00000000;    // fundo transparente
   opts.minimize_size = 0;
   opts.allow_mixed = 0;
-  opts.kmin = 2;
-  opts.kmax = 8;
+  // poucos quadros-chave (imagem inteira): o resto grava só o que mudou → arquivo
+  // bem menor, o que permite manter 24–30 quadros por segundo dentro dos 500 KB
+  opts.kmin = kmin;
+  opts.kmax = kmax;
   WebPAnimEncoder* enc = WebPAnimEncoderNew(width, height, &opts);
   if (enc == NULL) return NULL;
   GwEncoder* g = (GwEncoder*)calloc(1, sizeof(GwEncoder));

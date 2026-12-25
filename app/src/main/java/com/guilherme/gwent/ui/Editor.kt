@@ -95,7 +95,7 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
 import kotlin.math.abs
 
-private const val PREVIEW_FPS = 10
+private const val PREVIEW_FPS = 15
 
 private val CaptionColors = listOf(Color.White, Color(0xFFFFE45C), Color(0xFF111111))
 

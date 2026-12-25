@@ -9,7 +9,7 @@ typedef struct GwDecoder GwDecoder;
 
 // Codificador de WebP animado. Os quadros chegam como ARGB (0xAARRGGBB,
 // sem pré-multiplicar), do mesmo jeito que o Bitmap.getPixels() do Android.
-GwEncoder* gw_encoder_new(int width, int height);
+GwEncoder* gw_encoder_new(int width, int height, int kmin, int kmax);
 int gw_encoder_add(GwEncoder* g, const uint32_t* argb, int timestamp_ms,
                    float quality, int method);
 // Fecha a animação (a duração do último quadro termina em end_timestamp_ms).

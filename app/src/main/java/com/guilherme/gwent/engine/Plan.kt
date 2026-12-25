@@ -13,7 +13,7 @@ object Limits {
     const val MAX_DURATION_MS = 10_000L
     const val MAX_STICKERS = 30
     const val MIN_STICKERS = 3
-    const val MAX_FPS = 15
+    const val MAX_FPS = 30
     /** Margem de segurança abaixo do limite de 500 KB. */
     const val ANIMATED_TARGET_BYTES = ANIMATED_MAX_BYTES - 12 * 1024
     const val STATIC_TARGET_BYTES = STATIC_MAX_BYTES - 2 * 1024
@@ -28,10 +28,11 @@ object Plan {
     /** Tentativas em ordem, da mais bonita (e pesada) para a mais leve. */
     fun attempts(maxFps: Int): List<Attempt> {
         val top = maxFps.coerceIn(1, Limits.MAX_FPS)
-        val fpsList = listOf(top, 12, 10, 8, 6).filter { it <= top }.distinct()
+        // fluidez primeiro: baixa a qualidade antes de tirar quadros (figurinha "travada" incomoda mais)
+        val fpsList = listOf(top, 24, 20, 15, 12, 10, 8, 6).filter { it <= top }.distinct()
         val list = mutableListOf<Attempt>()
         fpsList.forEachIndexed { i, f ->
-            val qs = if (i == 0) listOf(82f, 65f, 50f, 38f) else listOf(36f, 26f)
+            val qs = if (i == 0) listOf(78f, 64f, 52f, 42f, 34f, 26f) else listOf(30f, 22f)
             qs.forEach { list += Attempt(f, it) }
         }
         val last = fpsList.last()
@@ -42,7 +43,7 @@ object Plan {
 
     /** Quantas tentativas pular, conforme o quanto o arquivo passou do limite. */
     fun skip(size: Long, limit: Long): Int = when {
-        size > limit * 3 -> 4
+        size > limit * 3 -> 5
         size > limit * 2 -> 3
         size > limit * 1.4 -> 2
         else -> 1

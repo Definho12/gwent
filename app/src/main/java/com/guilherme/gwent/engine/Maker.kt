@@ -131,14 +131,16 @@ object Maker {
         cancelled: () -> Boolean, progress: (Float) -> Unit,
     ): ByteArray {
         val picks = Plan.pick(store.count, storedFps, duration, a.fps)
-        val enc = NativeWebp.encoderNew(Limits.SIZE, Limits.SIZE)
+        // quadro-chave no máximo a cada ~4 s (e no mínimo a cada ~2 s)
+        val kmax = maxOf(8, a.fps * 4)
+        val enc = NativeWebp.encoderNew(Limits.SIZE, Limits.SIZE, kmax / 2 + 1, kmax)
         if (enc == 0L) throw IllegalStateException("Falha ao iniciar o codificador")
         try {
             val px = IntArray(Limits.SIZE * Limits.SIZE)
             picks.forEachIndexed { k, idx ->
                 if (cancelled()) throw InterruptedException()
                 store.read(idx, px)
-                val method = if (picks.size > 90) 1 else 2
+                val method = if (picks.size > 150) 3 else 4 // compressão melhor (arquivo menor) sem demorar demais
                 if (!NativeWebp.encoderAdd(enc, px, Plan.frameTime(k, a.fps), a.quality, method)) {
                     throw IllegalStateException("Falha ao montar a animação")
                 }

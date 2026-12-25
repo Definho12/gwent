@@ -106,6 +106,12 @@ class EngineTest {
         assertTrue(src is VideoSource); src.close()
         val made = animate("clip.mp4", 0, 4_000, Caption("Kkkkk"))
         Report.saveSticker("video.webp", made.webp)
+        // fluidez: vídeo de 30 fps tem que sair com pelo menos 20 quadros por segundo
+        val h = NativeWebp.decoderNew(made.webp)
+        val frames = NativeWebp.decoderInfo(h)!![2]
+        NativeWebp.decoderFree(h)
+        Report.log("clip.mp4: ${frames / 4.0} quadros por segundo")
+        assertTrue("clip.mp4 travado: ${frames / 4.0} fps", frames / 4.0 >= 20)
     }
 
     @Test fun rotatedVideo() {

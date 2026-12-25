@@ -5,8 +5,8 @@
 
 #define FN(name) Java_com_guilherme_gwent_engine_NativeWebp_##name
 
-JNIEXPORT jlong JNICALL FN(encoderNew)(JNIEnv* env, jclass cls, jint w, jint h) {
-  return (jlong)(intptr_t)gw_encoder_new(w, h);
+JNIEXPORT jlong JNICALL FN(encoderNew)(JNIEnv* env, jclass cls, jint w, jint h, jint kmin, jint kmax) {
+  return (jlong)(intptr_t)gw_encoder_new(w, h, kmin, kmax);
 }
 
 JNIEXPORT jboolean JNICALL FN(encoderAdd)(JNIEnv* env, jclass cls, jlong handle,
