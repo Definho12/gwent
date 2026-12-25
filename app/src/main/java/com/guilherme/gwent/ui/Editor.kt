@@ -434,21 +434,6 @@ fun EditorScreen(
                                 }
                             }
                         }
-                        Spacer(Modifier.height(12.dp))
-                        Text("Formato", style = MaterialTheme.typography.bodySmall, color = Gw.Text)
-                        Spacer(Modifier.height(6.dp))
-                        SegmentRow(listOf("Normal", "Mais fluida (teste)"), if (lite) 1 else 0, Modifier.fillMaxWidth()) {
-                            lite = it == 1
-                            prefs.edit().putBoolean("lite", lite).apply()
-                        }
-                        if (lite) {
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                "Como o outro app: 384 px e até 590 KB, acima do limite oficial do WhatsApp — por isso " +
-                                    "vai para um pacote separado. Se o WhatsApp recusar esse pacote, volte para Normal.",
-                                style = MaterialTheme.typography.bodySmall, color = Gw.Muted,
-                            )
-                        }
                         if (hasAudio) {
                             Spacer(Modifier.height(12.dp))
                             Text("Som", style = MaterialTheme.typography.bodySmall, color = Gw.Text)
@@ -464,6 +449,21 @@ fun EditorScreen(
                                     style = MaterialTheme.typography.bodySmall, color = Gw.Muted,
                                 )
                             }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text("Formato", style = MaterialTheme.typography.bodySmall, color = Gw.Text)
+                        Spacer(Modifier.height(6.dp))
+                        SegmentRow(listOf("Normal", "Mais fluida (teste)"), if (lite) 1 else 0, Modifier.fillMaxWidth()) {
+                            lite = it == 1
+                            prefs.edit().putBoolean("lite", lite).apply()
+                        }
+                        if (lite) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "Como o outro app: 384 px e até 590 KB, acima do limite oficial do WhatsApp — por isso " +
+                                    "vai para um pacote separado. Se o WhatsApp recusar esse pacote, volte para Normal.",
+                                style = MaterialTheme.typography.bodySmall, color = Gw.Muted,
+                            )
                         }
                     } else {
                         Text("Quadro: ${secs(stillAt)}", style = MaterialTheme.typography.bodySmall, color = Gw.Text)

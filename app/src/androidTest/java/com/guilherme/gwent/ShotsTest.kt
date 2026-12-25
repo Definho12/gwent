@@ -87,7 +87,9 @@ class ShotsTest {
     @Test fun soundFlow() {
         val video = publish("clip_audio.mp4", "video/mp4", true)
         share(video, "video/mp4")
-        need("editor-som", waitFor(By.text("Com som"), 20_000))
+        need("editor-som", waitFor(By.text("Criar figurinha"), 20_000))
+        device.findObject(By.scrollable(true))?.scroll(androidx.test.uiautomator.Direction.DOWN, 1f)
+        need("editor-som", waitFor(By.text("Com som"), 5_000))
         device.findObject(By.scrollable(true))?.scroll(androidx.test.uiautomator.Direction.DOWN, 1f)
         shot("10-editor-com-som.png")
         waitFor(By.text("Criar figurinha"), 5_000)?.click()
