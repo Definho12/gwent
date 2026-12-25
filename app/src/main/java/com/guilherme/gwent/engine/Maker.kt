@@ -1,6 +1,8 @@
 package com.guilherme.gwent.engine
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.os.Build
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -16,8 +18,10 @@ class MadeSticker(
     val webp: ByteArray, val tray: ByteArray, val animated: Boolean, val sound: ByteArray? = null,
     /** Quadros por segundo e duração (ms) da animação que coube no limite. */
     val fps: Int = 0, val durationMs: Long = 0,
+    /** Saiu no "modo fluido" (um pouco menor e mais suave para ter mais quadros). */
+    val fluid: Boolean = false,
 ) {
-    fun withSound(sound: ByteArray?) = MadeSticker(webp, tray, animated, sound, fps, durationMs)
+    fun withSound(sound: ByteArray?) = MadeSticker(webp, tray, animated, sound, fps, durationMs, fluid)
 }
 
 /** Transforma a mídia + enquadramento + texto em arquivos que o WhatsApp aceita. */
@@ -84,21 +88,60 @@ object Maker {
         cancelled: () -> Boolean = { false },
         speed: Float = 1f,
     ): MadeSticker {
+        // 1ª tentativa: tamanho e nitidez normais
+        val normal = try {
+            runAnimated(source, startMs, endMs, framing, caption, cacheDir, { progress(it * 0.6f) }, cancelled, speed, fluid = false)
+        } catch (e: TooBigException) { null }
+        if (normal != null && normal.fps >= Plan.SMOOTH_FPS) { progress(1f); return normal }
+        // Ficaria travada: "modo fluido" — figurinha um pouco menor e mais suave, quadros mesclados
+        val fluid = try {
+            runAnimated(source, startMs, endMs, framing, caption, cacheDir, { progress(0.6f + it * 0.4f) }, cancelled, speed, fluid = true)
+        } catch (e: TooBigException) { null }
+        progress(1f)
+        return when {
+            fluid != null && (normal == null || fluid.fps > normal.fps) -> fluid
+            normal != null -> normal
+            else -> throw TooBigException()
+        }
+    }
+
+    /** No modo fluido, o vídeo ocupa esta fração do quadrado (o resto fica transparente). */
+    const val FLUID_SCALE = 0.81f
+    /** ...e é suavizado passando por esta resolução. */
+    private const val FLUID_DETAIL = 288
+
+    private fun runAnimated(
+        source: MediaSource, startMs: Long, endMs: Long, framing0: Framing, caption: Caption?,
+        cacheDir: File, progress: (Float) -> Unit, cancelled: () -> Boolean, speed: Float, fluid: Boolean,
+    ): MadeSticker {
         val (s, e) = Plan.clampRange(startMs, endMs, source.durationMs, Plan.maxSpan(speed))
         // duração da figurinha (o trecho fica mais curto ou mais longo conforme a velocidade)
         val duration = minOf(Limits.MAX_DURATION_MS, Math.round((e - s) / speed.toDouble()).coerceAtLeast(100))
         val storedFps = (source.nativeFps * speed).roundToInt().coerceIn(4, Limits.MAX_FPS)
         val total = Plan.frameCount(duration, storedFps)
+        val framing = if (fluid) Framing(framing0.scale * FLUID_SCALE, framing0.dx * FLUID_SCALE, framing0.dy * FLUID_SCALE) else framing0
         val store = FrameStore(File(cacheDir, "frames.raw"))
         var trayBytes: ByteArray? = null
         try {
             // 1) desenha todos os quadros uma vez e guarda num arquivo temporário
             val canvasBmp = Bitmap.createBitmap(Limits.SIZE, Limits.SIZE, Bitmap.Config.ARGB_8888)
             val px = IntArray(Limits.SIZE * Limits.SIZE)
+            val soften = Paint(Paint.FILTER_BITMAP_FLAG)
             source.forEachFrame(s, e, storedFps / speed.toDouble()) { bmp, k ->
                 if (k >= total) return@forEachFrame
                 if (cancelled()) throw InterruptedException()
-                Renderer.render(bmp, source.width, source.height, framing, caption, canvasBmp)
+                if (fluid) {
+                    Renderer.render(bmp, source.width, source.height, framing, null, canvasBmp)
+                    // suaviza: reduz e amplia de volta (tira detalhe fino, que é o que mais pesa)
+                    val small = Bitmap.createScaledBitmap(canvasBmp, FLUID_DETAIL, FLUID_DETAIL, true)
+                    canvasBmp.eraseColor(0)
+                    val c = Canvas(canvasBmp)
+                    c.drawBitmap(small, null, android.graphics.Rect(0, 0, Limits.SIZE, Limits.SIZE), soften)
+                    small.recycle()
+                    if (caption != null && caption.visible) Renderer.drawCaption(c, caption) // texto continua nítido
+                } else {
+                    Renderer.render(bmp, source.width, source.height, framing, caption, canvasBmp)
+                }
                 if (k == 0) trayBytes = tray(canvasBmp)
                 canvasBmp.getPixels(px, 0, Limits.SIZE, 0, 0, Limits.SIZE, Limits.SIZE)
                 store.write(px)
@@ -112,14 +155,14 @@ object Maker {
             var tried = 0
             while (i < attempts.size) {
                 val a = attempts[i]
-                val bytes = encode(store, storedFps, duration, a, cancelled) { f ->
+                val bytes = encode(store, storedFps, duration, a, cancelled, blend = fluid || a.fps <= 15) { f ->
                     val base = 0.45f + 0.55f * (tried / 3f).coerceAtMost(0.85f)
                     progress((base + f * 0.15f).coerceAtMost(0.98f))
                 }
                 tried++
                 if (bytes.size <= Limits.ANIMATED_TARGET_BYTES) {
                     progress(1f)
-                    return MadeSticker(bytes, trayBytes!!, animated = true, fps = a.fps, durationMs = duration)
+                    return MadeSticker(bytes, trayBytes!!, animated = true, fps = a.fps, durationMs = duration, fluid = fluid)
                 }
                 i += Plan.skip(bytes.size.toLong(), Limits.ANIMATED_TARGET_BYTES.toLong())
                 if (i >= attempts.size && attempts.last() != a) i = attempts.size - 1
@@ -132,7 +175,7 @@ object Maker {
 
     private fun encode(
         store: FrameStore, storedFps: Int, duration: Long, a: Attempt,
-        cancelled: () -> Boolean, progress: (Float) -> Unit,
+        cancelled: () -> Boolean, blend: Boolean = false, progress: (Float) -> Unit,
     ): ByteArray {
         val picks = Plan.pick(store.count, storedFps, duration, a.fps)
         // quadro-chave no máximo a cada ~4 s (e no mínimo a cada ~2 s)
@@ -143,7 +186,7 @@ object Maker {
             val px = IntArray(Limits.SIZE * Limits.SIZE)
             picks.forEachIndexed { k, idx ->
                 if (cancelled()) throw InterruptedException()
-                store.read(idx, px)
+                if (blend) readBlended(store, storedFps, a.fps, k, picks.size, px) else store.read(idx, px)
                 val method = if (picks.size > 150) 3 else 4 // compressão melhor (arquivo menor) sem demorar demais
                 if (!NativeWebp.encoderAdd(enc, px, Plan.frameTime(k, a.fps), a.quality, method)) {
                     throw IllegalStateException("Falha ao montar a animação")
@@ -155,6 +198,30 @@ object Maker {
         } finally {
             NativeWebp.encoderFree(enc)
         }
+    }
+}
+
+/**
+ * Mescla os quadros guardados que caem no intervalo do quadro [k] (até 4): com menos quadros por
+ * segundo, o movimento fica com um leve "borrão" em vez de pular — parece bem mais fluido.
+ */
+private fun readBlended(store: FrameStore, storedFps: Int, fps: Int, k: Int, n: Int, out: IntArray) {
+    val i0 = (k * storedFps.toDouble() / fps).roundToInt().coerceIn(0, store.count - 1)
+    val i1 = ((k + 1) * storedFps.toDouble() / fps).roundToInt().coerceIn(i0 + 1, store.count)
+    val m = minOf(4, i1 - i0)
+    if (m <= 1) { store.read(i0, out); return }
+    val acc = Array(4) { IntArray(out.size) } // A, R, G, B
+    val tmp = IntArray(out.size)
+    for (j in 0 until m) {
+        store.read(i0 + j * (i1 - i0) / m, tmp)
+        for (p in tmp.indices) {
+            val c = tmp[p]
+            acc[0][p] += c ushr 24; acc[1][p] += (c shr 16) and 0xFF
+            acc[2][p] += (c shr 8) and 0xFF; acc[3][p] += c and 0xFF
+        }
+    }
+    for (p in out.indices) {
+        out[p] = ((acc[0][p] / m) shl 24) or ((acc[1][p] / m) shl 16) or ((acc[2][p] / m) shl 8) or (acc[3][p] / m)
     }
 }
 

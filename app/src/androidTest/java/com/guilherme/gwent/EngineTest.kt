@@ -135,6 +135,19 @@ class EngineTest {
         animate("big60.mp4", 0, 2_000)
     }
 
+    /** Vídeo com muito movimento: o modo fluido tem que dar mais quadros que o normal (≥12 fps). */
+    @Test fun fluidMode() {
+        val src = Sources.open(ctx, asset("medio.mp4"))
+        val t0 = SystemClock.elapsedRealtime()
+        val made = Maker.makeAnimated(src, 0, 4_000, Framing.fill(src.width, src.height), Caption("Teste"), ctx.cacheDir, {})
+        src.close()
+        Report.log("modo fluido: fluid=${made.fluid}, ${made.fps} fps, ${made.webp.size / 1024} KB, em ${SystemClock.elapsedRealtime() - t0} ms")
+        checkAnimated("medio.mp4", made, SystemClock.elapsedRealtime() - t0)
+        Report.saveSticker("fluido.webp", made.webp)
+        assertTrue("devia usar o modo fluido", made.fluid)
+        assertTrue("modo fluido travado: ${made.fps} fps", made.fps >= 12)
+    }
+
     @Test fun rotatedVideo() {
         val src = Sources.open(ctx, asset("rotated.mp4"))
         Report.log("rotated.mp4: ${src.width}x${src.height}")

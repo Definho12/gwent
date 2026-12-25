@@ -56,7 +56,7 @@ object Renderer {
         return out
     }
 
-    private fun drawCaption(canvas: Canvas, c: Caption) {
+    fun drawCaption(canvas: Canvas, c: Caption) {
         val maxW = 476
         val fill = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)

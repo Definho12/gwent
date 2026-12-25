@@ -268,7 +268,10 @@ fun EditorScreen(
                 if (shorter != null) {
                     busy = null
                     choppy = made to shorter
-                } else save(made)
+                } else {
+                    if (made.fluid) Toast.makeText(ctx, "Vídeo com muito movimento: deixei a figurinha um pouco menor e mais suave para ficar fluida.", Toast.LENGTH_LONG).show()
+                    save(made)
+                }
             } catch (e: InterruptedException) {
                 busy = null; reloadKey++
             } catch (e: TooBigException) {
@@ -586,7 +589,8 @@ fun EditorScreen(
             text = {
                 Text(
                     "Esse vídeo mexe muito. Para caber no limite do WhatsApp (500 KB), a figurinha de " +
-                        "${secs(made.durationMs)} ficou com só ${made.fps} quadros por segundo.\n\n" +
+                        "${secs(made.durationMs)} ficou com só ${made.fps} quadros por segundo" +
+                        (if (made.fluid) ", mesmo já um pouco menor e mais suave" else "") + ".\n\n" +
                         "Com um trecho de ${secs(shorterOut)} ela fica fluida."
                 )
             },
