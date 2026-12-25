@@ -249,6 +249,39 @@ fun EditorScreen(
         }
     }
 
+    /**
+     * Laboratório: faz a mesma figurinha em várias versões que ignoram as regras do WhatsApp
+     * (maiores, mais pesadas, todos os quadros inteiros), cada uma no seu pacote, para ver quais ele aceita.
+     */
+    suspend fun createLab(s: MediaSource) {
+        val n = Format.LAB.size
+        var last: String? = null
+        val sound = if (hasAudio && withSound && uri != null) withContext(worker) {
+            val (cs, ce) = Plan.clampRange(start, end, s.durationMs, Plan.maxSpan(speed))
+            Audio.makeSound(ctx, uri, cs, ce, speed)
+        } else null
+        val done = mutableListOf<String>()
+        for ((i, f) in Format.LAB.withIndex()) {
+            busy = "Laboratório ${i + 1} de $n: ${f.label}"
+            try {
+                val made = withContext(worker) {
+                    Maker.makeAnimated(s, start, end, framing, caption, ctx.cacheDir,
+                        progress = { progress = (i + it) / n }, cancelled = { cancelled }, speed = speed, format = f)
+                }.withSound(sound)
+                val pack = withContext(Dispatchers.IO) { Packs.add(ctx, made, null) }
+                last = pack.id
+                done += "${f.label}: ${made.fps} fps, ${made.webp.size / 1024} KB"
+            } catch (e: TooBigException) {
+                done += "${f.label}: não coube"
+            }
+        }
+        WhatsApp.notifyChanged(ctx)
+        busy = null
+        android.util.Log.i("GwentLab", done.joinToString(" | "))
+        Toast.makeText(ctx, done.joinToString("\n"), Toast.LENGTH_LONG).show()
+        next(last)
+    }
+
     fun create() {
         val s = source ?: return
         loadJob?.cancel() // libera a leitura da mídia para a criação
@@ -290,39 +323,6 @@ fun EditorScreen(
                 busy = null; errorMsg = "Algo deu errado: ${e.message ?: e.javaClass.simpleName}"; reloadKey++
             }
         }
-    }
-
-    /**
-     * Laboratório: faz a mesma figurinha em várias versões que ignoram as regras do WhatsApp
-     * (maiores, mais pesadas, todos os quadros inteiros), cada uma no seu pacote, para ver quais ele aceita.
-     */
-    suspend fun createLab(s: MediaSource) {
-        val n = Format.LAB.size
-        var last: String? = null
-        val sound = if (hasAudio && withSound && uri != null) withContext(worker) {
-            val (cs, ce) = Plan.clampRange(start, end, s.durationMs, Plan.maxSpan(speed))
-            Audio.makeSound(ctx, uri, cs, ce, speed)
-        } else null
-        val done = mutableListOf<String>()
-        for ((i, f) in Format.LAB.withIndex()) {
-            busy = "Laboratório ${i + 1} de $n: ${f.label}"
-            try {
-                val made = withContext(worker) {
-                    Maker.makeAnimated(s, start, end, framing, caption, ctx.cacheDir,
-                        progress = { progress = (i + it) / n }, cancelled = { cancelled }, speed = speed, format = f)
-                }.withSound(sound)
-                val pack = withContext(Dispatchers.IO) { Packs.add(ctx, made, null) }
-                last = pack.id
-                done += "${f.label}: ${made.fps} fps, ${made.webp.size / 1024} KB"
-            } catch (e: TooBigException) {
-                done += "${f.label}: não coube"
-            }
-        }
-        WhatsApp.notifyChanged(ctx)
-        busy = null
-        android.util.Log.i("GwentLab", done.joinToString(" | "))
-        Toast.makeText(ctx, done.joinToString("\n"), Toast.LENGTH_LONG).show()
-        next(last)
     }
 
     fun removeBackground() {
